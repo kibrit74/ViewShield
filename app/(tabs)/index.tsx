@@ -5,7 +5,7 @@ import { ThemedView } from '@/components/themed-view';
 import { useEffect, useState } from 'react';
 import { Link } from 'expo-router';
 import ViewShieldEngine from '../../src/services/ViewShieldEngine';
-import { useLocalization } from '../../hooks/use-localization.tsx';
+import { useLocalization } from '../../hooks/use-localization';
 
 // Mock data for apps. In a real app, you'd use a native module to get installed apps.
 const APPS = [

@@ -8,7 +8,7 @@ import { IconSymbol } from '../../components/ui/icon-symbol';
 import { Colors } from '../../constants/theme';
 import { useColorScheme } from '../../hooks/use-color-scheme';
 import PrivacyOverlay from '../../components/PrivacyOverlay';
-import { useLocalization } from '../../hooks/use-localization.tsx';
+import { useLocalization } from '../../hooks/use-localization';
 
 export default function TabLayout() {
   const colorScheme = useColorScheme();

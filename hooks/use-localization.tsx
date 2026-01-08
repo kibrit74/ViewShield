@@ -1,4 +1,5 @@
 
+// Re-evaluating file to clear cache
 import React, { useState, createContext, useContext, ReactNode } from 'react';
 import en from '../locales/en';
 import tr from '../locales/tr';
@@ -18,7 +19,7 @@ interface LocalizationContextType {
 
 const LocalizationContext = createContext<LocalizationContextType | undefined>(undefined);
 
-export const LocalizationProvider = ({ children }: { children: ReactNode }): JSX.Element => {
+export function LocalizationProvider({ children }: { children: ReactNode }): React.ReactElement {
   const [language, setLanguage] = useState<Language>('en');
 
   const t = (key: keyof typeof en) => {
@@ -30,7 +31,7 @@ export const LocalizationProvider = ({ children }: { children: ReactNode }): JSX
       {children}
     </LocalizationContext.Provider>
   );
-};
+}
 
 export const useLocalization = () => {
   const context = useContext(LocalizationContext);
