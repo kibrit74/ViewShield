@@ -19,14 +19,10 @@ class SensorManager {
 
   public start() {
     Gyroscope.setUpdateInterval(SENSOR_INTERVAL);
-    this.gyroscopeSubscription = Gyroscope.addListener(gyroscopeData => {
-      // Process gyroscope data
-    });
+    this.gyroscopeSubscription = Gyroscope.addListener(() => {});
 
     Accelerometer.setUpdateInterval(SENSOR_INTERVAL);
-    this.accelerometerSubscription = Accelerometer.addListener(accelerometerData => {
-      // Process accelerometer data
-    });
+    this.accelerometerSubscription = Accelerometer.addListener(() => {});
   }
 
   public stop() {

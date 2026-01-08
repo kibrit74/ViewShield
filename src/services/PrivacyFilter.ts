@@ -1,12 +1,41 @@
 
+class EventEmitter {
+    private events: { [key: string]: any } = {};
+
+    on(event: string, listener: (...args: any[]) => void): void {
+        if (!this.events[event]) {
+            this.events[event] = [];
+        }
+        this.events[event].push(listener);
+    }
+
+    off(event: string, listener: (...args: any[]) => void): void {
+        const listeners = this.events[event];
+        if (listeners) {
+            this.events[event] = listeners.filter((l: any) => l !== listener);
+        }
+    }
+
+    emit(event: string, ...args: any[]): void {
+        const listeners = this.events[event];
+        if (listeners) {
+            listeners.forEach((listener: (...args: any[]) => void) => {
+                listener(...args);
+            });
+        }
+    }
+}
+
 const BASE_ANGLE = 15; // degrees
 const MAX_ANGLE = 45;  // degrees
 const MIN_OPACITY = 0.2;
 
-class PrivacyFilter {
+class PrivacyFilter extends EventEmitter {
   private static instance: PrivacyFilter;
 
-  private constructor() {}
+  private constructor() {
+    super();
+  }
 
   public static getInstance(): PrivacyFilter {
     if (!PrivacyFilter.instance) {
@@ -31,7 +60,7 @@ class PrivacyFilter {
   }
 
   public applyPrivacyFilter(level: number) {
-    // This will be implemented later to control the overlay
+    this.emit('privacyChange', level);
   }
 }
 

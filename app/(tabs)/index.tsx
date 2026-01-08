@@ -1,10 +1,11 @@
 
-import { Platform, StyleSheet, Switch, FlatList } from 'react-native';
+import { Platform, StyleSheet, Switch, FlatList, View, Button } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { useEffect, useState } from 'react';
 import { Link } from 'expo-router';
 import ViewShieldEngine from '../../src/services/ViewShieldEngine';
+import { useLocalization } from '../../hooks/use-localization.tsx';
 
 // Mock data for apps. In a real app, you'd use a native module to get installed apps.
 const APPS = [
@@ -18,6 +19,7 @@ const APPS = [
 export default function HomeScreen() {
   const [isEnabled, setIsEnabled] = useState(false);
   const [protectedApps, setProtectedApps] = useState<string[]>([]);
+  const { setLanguage } = useLocalization();
 
   useEffect(() => {
     ViewShieldEngine.start();
@@ -53,6 +55,10 @@ export default function HomeScreen() {
 
   return (
     <ThemedView style={styles.container}>
+      <View style={styles.languageButtons}>
+        <Button title="English" onPress={() => setLanguage('en')} />
+        <Button title="Türkçe" onPress={() => setLanguage('tr')} />
+      </View>
       <ThemedText type="title" style={styles.title}>ViewShield</ThemedText>
       
       <ThemedView style={styles.masterSwitchContainer}>
@@ -83,6 +89,11 @@ const styles = StyleSheet.create({
     flex: 1,
     padding: 16,
     paddingTop: 60, // Add padding for status bar
+  },
+  languageButtons: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginBottom: 20,
   },
   title: {
     textAlign: 'center',

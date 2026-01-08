@@ -1,5 +1,24 @@
+// Simple EventEmitter implementation
+class EventEmitter {
+    private events: { [key: string]: any } = {};
 
-import { EventEmitter } from 'events';
+    on(event: string, listener: (...args: any[]) => void): void {
+        if (!this.events[event]) {
+            this.events[event] = [];
+        }
+        this.events[event].push(listener);
+    }
+
+    emit(event: string, ...args: any[]): void {
+        const listeners = this.events[event];
+        if (listeners) {
+            listeners.forEach((listener: (...args: any[]) => void) => {
+                listener(...args);
+            });
+        }
+    }
+}
+
 
 const MOCK_INTERVAL = 5000; // 5 seconds
 

@@ -11,10 +11,10 @@ const PrivacyOverlay: React.FC = () => {
       setPrivacyLevel(level);
     };
 
-    PrivacyFilter.applyPrivacyFilter = handlePrivacyChange;
+    PrivacyFilter.on('privacyChange', handlePrivacyChange);
 
     return () => {
-      PrivacyFilter.applyPrivacyFilter = () => {};
+      PrivacyFilter.off('privacyChange', handlePrivacyChange);
     };
   }, []);
 

@@ -8,10 +8,12 @@ import { IconSymbol } from '../../components/ui/icon-symbol';
 import { Colors } from '../../constants/theme';
 import { useColorScheme } from '../../hooks/use-color-scheme';
 import PrivacyOverlay from '../../components/PrivacyOverlay';
+import { useLocalization } from '../../hooks/use-localization.tsx';
 
 export default function TabLayout() {
   const colorScheme = useColorScheme();
   const safeColorScheme = colorScheme === 'dark' ? 'dark' : 'light';
+  const { t } = useLocalization();
 
   return (
     <View style={{ flex: 1 }}>
@@ -24,14 +26,14 @@ export default function TabLayout() {
         <Tabs.Screen
           name="index"
           options={{
-            title: 'Home',
+            title: t('home'),
             tabBarIcon: ({ color }) => <IconSymbol size={28} name="house.fill" color={color} />,
           }}
         />
         <Tabs.Screen
           name="explore"
           options={{
-            title: 'Explore',
+            title: t('explore'),
             tabBarIcon: ({ color }) => <IconSymbol size={28} name="paperplane.fill" color={color} />,
           }}
         />
