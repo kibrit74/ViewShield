@@ -1,13 +1,12 @@
 
 import { Gyroscope, Accelerometer } from 'expo-sensors';
-import { Subscription } from 'expo-modules-core';
 
 const SENSOR_INTERVAL = 100; // 100ms
 
 class SensorManager {
   private static instance: SensorManager;
-  private gyroscopeSubscription: Subscription | null = null;
-  private accelerometerSubscription: Subscription | null = null;
+  private gyroscopeSubscription: { remove: () => void } | null = null;
+  private accelerometerSubscription: { remove: () => void } | null = null;
 
   private constructor() {}
 

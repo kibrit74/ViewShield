@@ -5,7 +5,7 @@ const MOCK_INTERVAL = 5000; // 5 seconds
 
 class AppDetection extends EventEmitter {
   private static instance: AppDetection;
-  private intervalId: NodeJS.Timeout | null = null;
+  private intervalId: any = null;
   private isProtectedApp = false;
 
   private constructor() {

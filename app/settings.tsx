@@ -1,7 +1,8 @@
 
-import { View, StyleSheet, Slider, Text } from 'react-native';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
+import { View, StyleSheet, Text } from 'react-native';
+import Slider from '@react-native-community/slider';
+import { ThemedText } from '../components/themed-text';
+import { ThemedView } from '../components/themed-view';
 import { useState } from 'react';
 import ViewShieldEngine from '../src/services/ViewShieldEngine';
 
@@ -20,7 +21,7 @@ export default function SettingsScreen() {
           minimumValue={0}
           maximumValue={1}
           value={sensitivity}
-          onValueChange={(value) => {
+          onValueChange={(value: number) => {
             setSensitivity(value);
             ViewShieldEngine.setSensitivity(value);
           }}
