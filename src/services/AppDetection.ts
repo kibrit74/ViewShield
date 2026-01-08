@@ -1,22 +1,22 @@
 // Simple EventEmitter implementation
 class EventEmitter {
-    private events: { [key: string]: any } = {};
+  private events: { [key: string]: any } = {};
 
-    on(event: string, listener: (...args: any[]) => void): void {
-        if (!this.events[event]) {
-            this.events[event] = [];
-        }
-        this.events[event].push(listener);
+  on(event: string, listener: (...args: any[]) => void): void {
+    if (!this.events[event]) {
+      this.events[event] = [];
     }
+    this.events[event].push(listener);
+  }
 
-    emit(event: string, ...args: any[]): void {
-        const listeners = this.events[event];
-        if (listeners) {
-            listeners.forEach((listener: (...args: any[]) => void) => {
-                listener(...args);
-            });
-        }
+  emit(event: string, ...args: any[]): void {
+    const listeners = this.events[event];
+    if (listeners) {
+      listeners.forEach((listener: (...args: any[]) => void) => {
+        listener(...args);
+      });
     }
+  }
 }
 
 
@@ -39,11 +39,12 @@ class AppDetection extends EventEmitter {
   }
 
   public start() {
-    this.intervalId = setInterval(() => {
-      this.isProtectedApp = !this.isProtectedApp;
-      const currentApp = this.isProtectedApp ? 'com.bank.app' : 'com.unprotected.app';
-      this.emit('appChange', currentApp);
-    }, MOCK_INTERVAL);
+    // For testing purposes, we emit that we are in a protected app immediately
+    // and do NOT toggle it off. This allows testing the sensor logic uninterrupted.
+    setTimeout(() => {
+      this.isProtectedApp = true;
+      this.emit('appChange', 'com.bank.app');
+    }, 100);
   }
 
   public stop() {

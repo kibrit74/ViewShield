@@ -4,6 +4,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import 'react-native-reanimated';
 
+import PrivacyOverlay from '../components/PrivacyOverlay';
 import { useColorScheme } from '../hooks/use-color-scheme';
 import { LocalizationProvider } from '../hooks/use-localization';
 
@@ -20,8 +21,11 @@ export default function RootLayout() {
         <Stack>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
+          <Stack.Screen name="simulation/whatsapp" options={{ headerShown: false }} />
+          <Stack.Screen name="simulation/banking" options={{ headerShown: false }} />
         </Stack>
         <StatusBar style="auto" />
+        <PrivacyOverlay />
       </ThemeProvider>
     </LocalizationProvider>
   );

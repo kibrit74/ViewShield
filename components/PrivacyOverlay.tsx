@@ -1,14 +1,16 @@
-
-import React, { useState, useEffect } from 'react';
-import { View, StyleSheet } from 'react-native';
+import { BlurView } from 'expo-blur';
+import React, { useEffect, useState } from 'react';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import PrivacyFilter from '../src/services/PrivacyFilter';
+import PrivacyPattern from './PrivacyPattern';
 
 const PrivacyOverlay: React.FC = () => {
-  const [privacyLevel, setPrivacyLevel] = useState(1.0);
+  const [privacyState, setPrivacyState] = useState({ left: 0, right: 0, top: 0, bottom: 0 });
+  const { width, height } = useWindowDimensions();
 
   useEffect(() => {
-    const handlePrivacyChange = (level: number) => {
-      setPrivacyLevel(level);
+    const handlePrivacyChange = (state: { left: number; right: number; top: number; bottom: number }) => {
+      setPrivacyState(state);
     };
 
     PrivacyFilter.on('privacyChange', handlePrivacyChange);
@@ -18,29 +20,43 @@ const PrivacyOverlay: React.FC = () => {
     };
   }, []);
 
-  if (privacyLevel >= 1.0) {
-    return null;
-  }
+  const maxOpacity = Math.max(
+    privacyState.left,
+    privacyState.right,
+    privacyState.top,
+    privacyState.bottom
+  );
+
+  if (maxOpacity <= 0.05) return null;
+
+  const intensity = maxOpacity * 100;
 
   return (
-    <View
-      style={[
-        styles.overlay,
-        { opacity: 1.0 - privacyLevel },
-      ]}
-      pointerEvents="none"
-    />
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      {/* 1. Full Screen Blur */}
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <BlurView intensity={intensity} style={StyleSheet.absoluteFill} tint="dark" />
+      </View>
+
+      {/* 2. Full Screen Pattern */}
+      <PrivacyPattern opacity={maxOpacity * 0.9} />
+
+      {/* 3. Full Screen Vignette */}
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          { backgroundColor: `rgba(0,0,0, ${maxOpacity * 0.85})` }
+        ]}
+        pointerEvents="none"
+      />
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  overlay: {
+  absolute: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'black',
+    overflow: 'hidden',
   },
 });
 
