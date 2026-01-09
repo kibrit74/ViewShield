@@ -1,14 +1,16 @@
 
-import { Gyroscope, Accelerometer } from 'expo-sensors';
+import { Accelerometer, Gyroscope } from 'expo-sensors';
+import { SENSOR_CONFIG } from '../config';
 
-const SENSOR_INTERVAL = 100; // 100ms
-
+/**
+ * SensorManager - Centralized sensor lifecycle management
+ */
 class SensorManager {
   private static instance: SensorManager;
   private gyroscopeSubscription: { remove: () => void } | null = null;
   private accelerometerSubscription: { remove: () => void } | null = null;
 
-  private constructor() {}
+  private constructor() { }
 
   public static getInstance(): SensorManager {
     if (!SensorManager.instance) {
@@ -18,11 +20,11 @@ class SensorManager {
   }
 
   public start() {
-    Gyroscope.setUpdateInterval(SENSOR_INTERVAL);
-    this.gyroscopeSubscription = Gyroscope.addListener(() => {});
+    Gyroscope.setUpdateInterval(SENSOR_CONFIG.updateIntervalMs);
+    this.gyroscopeSubscription = Gyroscope.addListener(() => { });
 
-    Accelerometer.setUpdateInterval(SENSOR_INTERVAL);
-    this.accelerometerSubscription = Accelerometer.addListener(() => {});
+    Accelerometer.setUpdateInterval(SENSOR_CONFIG.updateIntervalMs);
+    this.accelerometerSubscription = Accelerometer.addListener(() => { });
   }
 
   public stop() {
