@@ -82,4 +82,12 @@ export default {
   language: 'Dil',
   turkish: 'Türkçe',
   english: 'English',
+
+  // Protection Mode
+  protectionMode: 'Koruma Modu',
+  protectionModeDesc: 'Ekranın nasıl karartılacağını seçin.',
+  protectionModeFull: 'Tam Koruma',
+  protectionModeFullDesc: 'Tüm ekran kararır',
+  protectionModeDirectional: 'Yön Bazlı',
+  protectionModeDirectionalDesc: 'Sadece eğilen taraf kararır',
 };

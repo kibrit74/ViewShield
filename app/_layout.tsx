@@ -1,37 +1,62 @@
 
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
+import { DarkTheme, DefaultTheme, ThemeProvider as NavigationThemeProvider } from '@react-navigation/native';
+import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import 'react-native-reanimated';
 
-// import FaceTracker from '../components/FaceTracker';
+// Prevent the splash screen from auto-hiding before asset loading is complete.
+SplashScreen.preventAutoHideAsync();
+
+import CamouflageOverlay from '../components/CamouflageOverlay';
+import ErrorBoundary from '../components/ErrorBoundary';
+import FaceTracker from '../components/FaceTracker';
 import OnboardingScreen from '../components/Onboarding';
 import PrivacyOverlay from '../components/PrivacyOverlay';
 import { useColorScheme } from '../hooks/use-color-scheme';
 import { LocalizationProvider } from '../hooks/use-localization';
-import PrivacyFilter from '../src/services/PrivacyFilter';
+import { ThemeProvider, useTheme } from '../hooks/use-theme';
+import ViewShieldEngine from '../src/services/ViewShieldEngine';
 
 export const unstable_settings = {
   anchor: '(tabs)',
 };
 
-export default function RootLayout() {
+function AppContent() {
   const colorScheme = useColorScheme();
+  const { theme } = useTheme();
   const [showOnboarding, setShowOnboarding] = useState<boolean | null>(null);
   const [faceTrackingEnabled, setFaceTrackingEnabled] = useState(false);
 
   useEffect(() => {
     const checkOnboarding = async () => {
       try {
-        const completed = await AsyncStorage.getItem('viewShield_onboarding_complete');
-        setShowOnboarding(completed !== 'true');
+        console.log('[DEBUG] RootLayout: Starting onboarding check...');
+        // 1.5 saniye içinde yanıt gelmezse varsayılan olarak aç
+        const timeoutPromise = new Promise(resolve => setTimeout(() => resolve('TIMEOUT'), 1500));
+        const storagePromise = AsyncStorage.getItem('viewShield_onboarding_complete');
 
-        // Load face tracking preference
-        const faceTracking = await AsyncStorage.getItem('viewShield_faceTracking');
-        setFaceTrackingEnabled(faceTracking === 'true');
+        const result = await Promise.race([storagePromise, timeoutPromise]);
+
+        if (result === 'TIMEOUT') {
+          console.log('[DEBUG] RootLayout: Storage check timed out, skipping onboarding');
+          setShowOnboarding(false);
+        } else {
+          console.log('[DEBUG] RootLayout: Storage check result:', result);
+          setShowOnboarding(result !== 'true');
+        }
+
+        // Load face tracking preference (non-blocking)
+        AsyncStorage.getItem('viewShield_faceTracking').then(val => {
+          setFaceTrackingEnabled(val === 'true');
+        });
+
       } catch (e) {
+        console.error('[DEBUG] RootLayout error:', e);
         setShowOnboarding(false);
       }
     };
@@ -40,43 +65,82 @@ export default function RootLayout() {
 
   // Callback when face detection status changes
   const handleFaceDetection = useCallback((hasFace: boolean) => {
-    if (!hasFace) {
-      // No face looking at screen = Trigger protection
-      PrivacyFilter.applyPrivacyFilter({ left: 1, right: 1, top: 1, bottom: 1 });
-    }
-    // When face is detected, normal tilt-based logic will take over
+    ViewShieldEngine.setFaceDetected(hasFace);
   }, []);
+
+  // Update engine when toggle changes
+  useEffect(() => {
+    ViewShieldEngine.setFaceTrackingEnabled(faceTrackingEnabled);
+  }, [faceTrackingEnabled]);
 
   // Loading state
   if (showOnboarding === null) {
+    console.log('[DEBUG] RootLayout: Waiting for onboarding check...');
     return null;
   }
 
   // Show onboarding if not completed
   if (showOnboarding) {
-    return (
-      <LocalizationProvider>
-        <OnboardingScreen onComplete={() => setShowOnboarding(false)} />
-      </LocalizationProvider>
-    );
+    return <OnboardingScreen onComplete={() => setShowOnboarding(false)} />;
   }
 
   return (
-    <LocalizationProvider>
-      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-        <Stack>
-          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="settings" options={{ headerShown: false }} />
-          <Stack.Screen name="simulation/whatsapp" options={{ headerShown: false }} />
-          <Stack.Screen name="simulation/banking" options={{ headerShown: false }} />
-        </Stack>
-        <StatusBar style="auto" />
-        <PrivacyOverlay />
-        {/* <FaceTracker
-          enabled={faceTrackingEnabled}
-          onFaceDetected={handleFaceDetection}
-        /> */}
-      </ThemeProvider>
-    </LocalizationProvider>
+    <NavigationThemeProvider value={theme === 'dark' ? DarkTheme : DefaultTheme}>
+      <Stack>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="settings" options={{ headerShown: false }} />
+        <Stack.Screen name="simulation/whatsapp" options={{ headerShown: false }} />
+        <Stack.Screen name="simulation/banking" options={{ headerShown: false }} />
+        <Stack.Screen name="simulation/privacy-test" options={{ headerShown: false }} />
+      </Stack>
+      <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
+      <PrivacyOverlay />
+      <CamouflageOverlay />
+      <FaceTracker
+        enabled={faceTrackingEnabled}
+        onFaceDetected={handleFaceDetection}
+      />
+    </NavigationThemeProvider>
+  );
+}
+
+export default function RootLayout() {
+  const [loaded] = useFonts({
+    ...MaterialIcons.font,
+  });
+
+  // Safety timeout: Force hide splash screen after 5 seconds
+  useEffect(() => {
+    const timer = setTimeout(async () => {
+      console.log('[DEBUG] RootLayout: 5s timeout reached, forcing Splash Screen hide.');
+      try {
+        await SplashScreen.hideAsync();
+      } catch (e) {
+        console.warn('[DEBUG] Failed to hide splash screen:', e);
+      }
+    }, 5000);
+
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    console.log('[DEBUG] RootLayout fonts loaded:', loaded);
+    if (loaded) {
+      SplashScreen.hideAsync().catch(e => console.warn('[DEBUG] Error hiding splash:', e));
+    }
+  }, [loaded]);
+
+  if (!loaded) {
+    return null;
+  }
+
+  return (
+    <ErrorBoundary>
+      <LocalizationProvider>
+        <ThemeProvider>
+          <AppContent />
+        </ThemeProvider>
+      </LocalizationProvider>
+    </ErrorBoundary>
   );
 }

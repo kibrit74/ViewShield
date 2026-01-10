@@ -1,0 +1,13 @@
+{
+    "name": "app-monitor",
+    "version": "1.0.0",
+    "description": "Local Expo module for App Monitoring",
+    "main": "index.ts",
+    "keywords": [
+        "react-native",
+        "expo",
+        "app-monitor"
+    ],
+    "author": "Antigravity",
+    "license": "MIT"
+}

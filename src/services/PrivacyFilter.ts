@@ -34,7 +34,8 @@ class EventEmitter {
 }
 
 // Reduced from 0.20 to start protection sooner for X
-const BASE_THRESHOLD_X = 0.15; // ~8.5 degrees start
+// Reduced from 0.20 to start protection sooner for X
+const BASE_THRESHOLD_X = 0.45; // ~27 degrees start (User requested 25-30)
 
 // Y-axis: Users hold phone tilted back ~30-45 degrees naturally.
 // Gravity Y is not 1.0, it's less.
@@ -86,42 +87,48 @@ class PrivacyFilter extends EventEmitter {
     };
 
     // Unified Privacy Logic:
-    // If any tilt is detected (Left, Right, Top, or Bottom), we block everything.
+    // If we are in "Full" Mode, we take the max of all inputs and apply to all sides.
+    // If we are in "Directional" Mode, we respect individual axes.
+    // However, the PrivacyFilter class just returns raw data. The UI decides how to use it.
+    // BUT! The current logic forces all outputs to be the same:
+    // state.left = overallOpacity; ...
 
-    // 1. Calculate opacity
-    // X-Axis (Left/Right) - STRICT (25 degree limit)
-    const opacityX = calcOpacity(ax, thresholdX, true);
+    // We need to return the raw directional components so the Overlay can decide.
 
-    // Y-Axis (Top/Bottom) - LOOSE (Allow holding tilted back)
-    const opacityY = calcOpacity(ay, thresholdY, false);
+    // Calculate raw opacities per side
+    // X-Axis: 
+    // If ax > 0 (tilted left), right side of screen becomes visible -> block RIGHT curtain?
+    // Wait. If I tilt phone LEFT (left side goes down), looking from front:
+    // My right eye sees screen. Someone on my RIGHT sees screen?
+    // Actually, simple logic:
+    // ax > 0: Tilted Left. Block RIGHT side from view?
+    // No, if I tilt left, I am angling the screen towards the right. So I should block the RIGHT side.
 
-    // TABLE MODE DETECTION:
-    // When phone is lying FLAT on table, Z is close to -1 (face up) or +1 (face down)
-    // In this case, we should NOT block the screen - user is not in public viewing mode
-    const absZ = Math.abs(az);
-    const isTableMode = absZ > 0.85; // ~30 degrees from horizontal = lying flat
+    const rightOpacity = ax > thresholdX ? Math.min(1, (ax - thresholdX) * 4.0) : 0;
+    const leftOpacity = ax < -thresholdX ? Math.min(1, (-ax - thresholdX) * 4.0) : 0;
 
-    if (isTableMode) {
-      // Phone is on table, no privacy needed
-      return state; // All zeros
-    }
+    // Y-Axis
+    const bottomOpacity = ay > thresholdY ? Math.min(1, (ay - thresholdY) * 4.0) : 0;
+    const topOpacity = ay < -thresholdY ? Math.min(1, (-ay - thresholdY) * 4.0) : 0;
 
-    // Z-Axis (Downward/Forward Tilt) - for when someone is looking over shoulder
-    // When phone is held upright (screen facing user), Z is close to 0
-    // When phone tilts forward/down (face-down toward ground), Z becomes POSITIVE
-    // At 30 degrees face-down, Z ~ 0.5 (sin 30 = 0.5)
-    // Trigger at 0.5 for protection from above
+    state.left = leftOpacity;
+    state.right = rightOpacity;
+    state.top = topOpacity;
+    state.bottom = bottomOpacity;
+
+    // Z-Axis (Downward Tilt - "Shoulder Surfing")
+    // If tilted down, we might want to block TOP and BOTTOM more?
+    // Or just increase overall baseline opacity.
     const DOWNWARD_TILT_THRESHOLD = 0.5; // ~30 degrees
     const opacityZ = az > DOWNWARD_TILT_THRESHOLD ? Math.min(1, (az - DOWNWARD_TILT_THRESHOLD) * 4.0) : 0;
 
-    // 2. Take the maximum opacity (any axis triggers full protection)
-    const overallOpacity = Math.max(opacityX, opacityY, opacityZ);
-
-    // 3. Apply to everything
-    state.left = overallOpacity;
-    state.right = overallOpacity;
-    state.top = overallOpacity;
-    state.bottom = overallOpacity;
+    // Mix in Z-axis protection to all sides slightly
+    if (opacityZ > 0) {
+      state.left = Math.max(state.left, opacityZ);
+      state.right = Math.max(state.right, opacityZ);
+      state.top = Math.max(state.top, opacityZ);
+      state.bottom = Math.max(state.bottom, opacityZ);
+    }
 
     // "Direct view clear": If ax/ay/az are in safe zone, opacities are 0.
 

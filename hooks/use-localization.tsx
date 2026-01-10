@@ -1,6 +1,7 @@
 
 // Re-evaluating file to clear cache
-import React, { useState, createContext, useContext, ReactNode } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { createContext, ReactNode, useContext, useEffect, useState } from 'react';
 import en from '../locales/en';
 import tr from '../locales/tr';
 
@@ -20,7 +21,20 @@ interface LocalizationContextType {
 const LocalizationContext = createContext<LocalizationContextType | undefined>(undefined);
 
 export function LocalizationProvider({ children }: { children: ReactNode }): React.ReactElement {
-  const [language, setLanguage] = useState<Language>('en');
+  const [language, setLanguageState] = useState<Language>('en');
+
+  useEffect(() => {
+    AsyncStorage.getItem('viewshield_language').then(val => {
+      if (val === 'tr' || val === 'en') {
+        setLanguageState(val);
+      }
+    });
+  }, []);
+
+  const setLanguage = (lang: Language) => {
+    setLanguageState(lang);
+    AsyncStorage.setItem('viewshield_language', lang);
+  };
 
   const t = (key: keyof typeof en) => {
     return translations[language][key] || translations.en[key];

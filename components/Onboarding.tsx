@@ -1,9 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import { Dimensions, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalization } from '../hooks/use-localization';
+import { useTheme } from '../hooks/use-theme';
+import AppDetection from '../src/services/AppDetection';
 
 const { width, height } = Dimensions.get('window');
 
@@ -15,6 +16,7 @@ export default function OnboardingScreen({ onComplete }: OnboardingScreenProps) 
     const [currentSlide, setCurrentSlide] = useState(0);
     const router = useRouter();
     const { t } = useLocalization();
+    const { colors } = useTheme();
 
     // Dynamic slides using localized strings
     const slides = [
@@ -36,6 +38,14 @@ export default function OnboardingScreen({ onComplete }: OnboardingScreenProps) 
             title: t('onboardingTouch'),
             description: t('onboardingTouchDesc'),
         },
+        {
+            id: 4,
+            emoji: '🔍',
+            title: 'İzin Gerekli',
+            description: 'Otomatik koruma için "Kullanım Erişimi" izni vermeniz gerekiyor.',
+            action: () => AppDetection.requestPermission(),
+            actionLabel: 'İzin Ver'
+        }
     ];
 
     const handleNext = async () => {
@@ -55,20 +65,19 @@ export default function OnboardingScreen({ onComplete }: OnboardingScreenProps) 
     const slide = slides[currentSlide];
 
     return (
-        <LinearGradient
-            colors={['#0f2027', '#203a43', '#2c5364']}
-            style={styles.container}
+        <View
+            style={[styles.container, { backgroundColor: colors.background }]}
         >
             {/* Skip Button */}
             <TouchableOpacity style={styles.skipBtn} onPress={handleSkip}>
-                <Text style={styles.skipText}>{t('skip')}</Text>
+                <Text style={[styles.skipText, { color: colors.textSecondary }]}>{t('skip')}</Text>
             </TouchableOpacity>
 
             {/* Content */}
             <View style={styles.content}>
                 <Text style={styles.emoji}>{slide.emoji}</Text>
-                <Text style={styles.title}>{slide.title}</Text>
-                <Text style={styles.description}>{slide.description}</Text>
+                <Text style={[styles.title, { color: colors.text }]}>{slide.title}</Text>
+                <Text style={[styles.description, { color: colors.textSecondary }]}>{slide.description}</Text>
             </View>
 
             {/* Pagination */}
@@ -78,19 +87,36 @@ export default function OnboardingScreen({ onComplete }: OnboardingScreenProps) 
                         key={index}
                         style={[
                             styles.dot,
-                            index === currentSlide ? styles.dotActive : styles.dotInactive,
+                            index === currentSlide
+                                ? { backgroundColor: colors.tint }
+                                : { backgroundColor: colors.border },
                         ]}
                     />
                 ))}
             </View>
 
+            {/* Action Button (Permission) */}
+            {slide.action && (
+                <TouchableOpacity
+                    style={[styles.nextBtn, { backgroundColor: '#007AFF', marginBottom: 10 }]}
+                    onPress={slide.action}
+                >
+                    <Text style={[styles.nextText, { color: '#fff' }]}>
+                        {slide.actionLabel}
+                    </Text>
+                </TouchableOpacity>
+            )}
+
             {/* Next Button */}
-            <TouchableOpacity style={styles.nextBtn} onPress={handleNext}>
-                <Text style={styles.nextText}>
+            <TouchableOpacity
+                style={[styles.nextBtn, { backgroundColor: colors.tint }]}
+                onPress={handleNext}
+            >
+                <Text style={[styles.nextText, { color: '#fff' }]}>
                     {currentSlide === slides.length - 1 ? t('start') : t('next')}
                 </Text>
             </TouchableOpacity>
-        </LinearGradient>
+        </View>
     );
 }
 

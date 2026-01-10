@@ -3,16 +3,18 @@ import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useTheme } from '../../hooks/use-theme';
 
 export default function BankingSimulation() {
     const router = useRouter();
+    const { colors, theme } = useTheme();
 
     return (
-        <View style={styles.container}>
+        <View style={[styles.container, { backgroundColor: colors.background }]}>
             <StatusBar style="light" />
 
             {/* Header */}
-            <View style={styles.header}>
+            <View style={[styles.header, { backgroundColor: theme === 'dark' ? '#1e3a8a' : '#1E3A8A' }]}>
                 <View style={styles.topBar}>
                     <TouchableOpacity onPress={() => router.back()}>
                         <Text style={styles.backText}>{'< Çıkış'}</Text>
@@ -28,49 +30,49 @@ export default function BankingSimulation() {
 
             {/* Buttons */}
             <View style={styles.actionContainer}>
-                <View style={styles.actionButton}>
-                    <Text style={styles.actionText}>Para Transferi</Text>
+                <View style={[styles.actionButton, { backgroundColor: colors.card }]}>
+                    <Text style={[styles.actionText, { color: colors.primary }]}>Para Transferi</Text>
                 </View>
-                <View style={styles.actionButton}>
-                    <Text style={styles.actionText}>Ödemeler</Text>
+                <View style={[styles.actionButton, { backgroundColor: colors.card }]}>
+                    <Text style={[styles.actionText, { color: colors.primary }]}>Ödemeler</Text>
                 </View>
-                <View style={styles.actionButton}>
-                    <Text style={styles.actionText}>Krediler</Text>
+                <View style={[styles.actionButton, { backgroundColor: colors.card }]}>
+                    <Text style={[styles.actionText, { color: colors.primary }]}>Krediler</Text>
                 </View>
             </View>
 
             {/* Transactions */}
             <ScrollView style={styles.transactions}>
-                <Text style={styles.sectionTitle}>Son İşlemler</Text>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>Son İşlemler</Text>
 
-                <View style={styles.transItem}>
+                <View style={[styles.transItem, { backgroundColor: colors.card }]}>
                     <View>
-                        <Text style={styles.transTitle}>Market Alışverişi</Text>
-                        <Text style={styles.transDate}>Bugün, 14:30</Text>
+                        <Text style={[styles.transTitle, { color: colors.text }]}>Market Alışverişi</Text>
+                        <Text style={[styles.transDate, { color: colors.textSecondary }]}>Bugün, 14:30</Text>
                     </View>
                     <Text style={[styles.transAmount, styles.negative]}>- 1,250.00 TL</Text>
                 </View>
 
-                <View style={styles.transItem}>
+                <View style={[styles.transItem, { backgroundColor: colors.card }]}>
                     <View>
-                        <Text style={styles.transTitle}>Maaş Ödemesi</Text>
-                        <Text style={styles.transDate}>Dün, 09:00</Text>
+                        <Text style={[styles.transTitle, { color: colors.text }]}>Maaş Ödemesi</Text>
+                        <Text style={[styles.transDate, { color: colors.textSecondary }]}>Dün, 09:00</Text>
                     </View>
                     <Text style={[styles.transAmount, styles.positive]}>+ 85,000.00 TL</Text>
                 </View>
 
-                <View style={styles.transItem}>
+                <View style={[styles.transItem, { backgroundColor: colors.card }]}>
                     <View>
-                        <Text style={styles.transTitle}>Kira Geliri</Text>
-                        <Text style={styles.transDate}>05 Ocak</Text>
+                        <Text style={[styles.transTitle, { color: colors.text }]}>Kira Geliri</Text>
+                        <Text style={[styles.transDate, { color: colors.textSecondary }]}>05 Ocak</Text>
                     </View>
                     <Text style={[styles.transAmount, styles.positive]}>+ 42,000.00 TL</Text>
                 </View>
 
-                <View style={styles.transItem}>
+                <View style={[styles.transItem, { backgroundColor: colors.card }]}>
                     <View>
-                        <Text style={styles.transTitle}>Kredi Kartı Borcu</Text>
-                        <Text style={styles.transDate}>03 Ocak</Text>
+                        <Text style={[styles.transTitle, { color: colors.text }]}>Kredi Kartı Borcu</Text>
+                        <Text style={[styles.transDate, { color: colors.textSecondary }]}>03 Ocak</Text>
                     </View>
                     <Text style={[styles.transAmount, styles.negative]}>- 34,500.00 TL</Text>
                 </View>

@@ -35,6 +35,9 @@ export const PRIVACY_CONFIG = {
     // Y-axis threshold (top/bottom viewing)
     baseThresholdY: 0.65,     // More tolerance
     multiplierY: 2.0,
+
+    // Default protection mode: 'full' = entire screen, 'directional' = side-based
+    defaultProtectionMode: 'full' as const,
 };
 
 // Preset Configurations
@@ -69,6 +72,19 @@ export const DND_DURATIONS = {
     indefinite: null,
 };
 
+// Schedule Configuration
+export const SCHEDULE_CONFIG = {
+    CHECK_INTERVAL: 60 * 1000,
+};
+
+// Camouflage Options
+export const CAMOUFLAGE_OPTIONS = [
+    { id: 'black', label: 'Siyah Ekran', icon: '⚫' },
+    { id: 'spreadsheet', label: 'E-Tablo', icon: '📊' },
+    { id: 'reader', label: 'E-Kitap', icon: '📖' },
+    { id: 'browser', label: 'Haber Sitesi', icon: '🌐' },
+] as const;
+
 // Sensor Configuration
 export const SENSOR_CONFIG = {
     updateIntervalMs: 100,    // Sensor read rate
@@ -91,3 +107,42 @@ export const UI_CONFIG = {
     hideSpeed: 0.25,
     normalHideSpeed: 0.15,
 };
+
+// Pattern Color Options
+export const PATTERN_COLORS = [
+    { name: 'Siyah', value: '#000000' },
+    { name: 'Gri', value: '#333333' },
+    { name: 'Lacivert', value: '#1a1a2e' },
+    { name: 'Mor', value: '#4a0080' },
+    { name: 'Yeşil', value: '#004d00' },
+    { name: 'Kırmızı', value: '#800000' },
+];
+
+// Schedule Configuration (for auto-mode switching)
+export interface ScheduleItem {
+    id: string;
+    enabled: boolean;
+    startTime: string;  // HH:mm format
+    endTime: string;    // HH:mm format
+    preset: PresetType;
+    days: number[];     // 0=Sun, 1=Mon, ..., 6=Sat
+}
+
+export const DEFAULT_SCHEDULES: ScheduleItem[] = [
+    {
+        id: 'morning-commute',
+        enabled: false,
+        startTime: '08:00',
+        endTime: '09:00',
+        preset: 'metro',
+        days: [1, 2, 3, 4, 5], // Weekdays
+    },
+    {
+        id: 'evening-commute',
+        enabled: false,
+        startTime: '18:00',
+        endTime: '19:00',
+        preset: 'metro',
+        days: [1, 2, 3, 4, 5], // Weekdays
+    },
+];

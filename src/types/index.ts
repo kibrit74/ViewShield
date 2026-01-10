@@ -25,7 +25,12 @@ export interface GyroscopeData {
 }
 
 // Engine Events
-export type EngineEventType = 'angleUpdate' | 'shakeDetected' | 'patternChange' | 'dndChange';
+export type EngineEventType = 'angleUpdate' | 'shakeDetected' | 'patternChange' | 'dndChange' | 'protectionModeChange'
+    | 'patternColorChange'
+    | 'scheduleActivated'
+    | 'camouflageTypeChange'
+    | 'camouflageActiveChange'
+    | 'protectionStrategyChange';
 
 export interface AngleUpdateData {
     angle: number;
@@ -39,7 +44,17 @@ export interface DNDStatusData {
 }
 
 // Pattern Types
-export type PatternType = 'lines' | 'dots' | 'grid' | 'solid';
+export type PatternType = 'lines' | 'noise' | 'text' | 'glitch';
+
+// Protection Mode (full screen vs directional)
+export type ProtectionMode = 'full' | 'directional';
+
+// Protection Strategy (Hybrid, Gyro Only, Face Only)
+export type ProtectionStrategy = 'hybrid' | 'gyro_only' | 'face_only';
+
+// Camouflage Types
+export type ShakeAction = 'max_privacy' | 'camouflage';
+export type CamouflageType = 'black' | 'spreadsheet' | 'reader' | 'browser' | 'calculator';
 
 // Preset Configuration
 export interface PresetConfig {
@@ -71,3 +86,14 @@ export interface EngineConfig {
     readingModeStabilityThreshold: number;
     readingModeReduction: number;
 }
+
+export interface ScheduleItem {
+    id: string;
+    startTime: string; // HH:mm
+    endTime: string;   // HH:mm
+    days: number[];    // 0-6 (0 = Sunday)
+    enabled: boolean;
+    preset: PresetType;
+}
+
+export type EngineEventListener = (data: any) => void;

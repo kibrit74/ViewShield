@@ -82,4 +82,12 @@ export default {
   language: 'Language',
   turkish: 'Türkçe',
   english: 'English',
+
+  // Protection Mode
+  protectionMode: 'Protection Mode',
+  protectionModeDesc: 'Choose how the screen is darkened.',
+  protectionModeFull: 'Full Screen',
+  protectionModeFullDesc: 'Entire screen darkens',
+  protectionModeDirectional: 'Directional',
+  protectionModeDirectionalDesc: 'Only tilted side darkens',
 };

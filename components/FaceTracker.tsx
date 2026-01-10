@@ -1,4 +1,4 @@
-import { Camera, CameraView } from 'expo-camera';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as FaceDetector from 'expo-face-detector';
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -8,74 +8,73 @@ interface FaceTrackerProps {
     onFaceDetected: (hasFace: boolean) => void;
 }
 
-// Hidden camera component for face detection
+const CHECK_INTERVAL = 1500; // Check every 1.5 seconds to save battery
+
 const FaceTracker: React.FC<FaceTrackerProps> = ({ enabled, onFaceDetected }) => {
-    const [hasPermission, setHasPermission] = useState<boolean | null>(null);
-    const lastFaceTime = useRef<number>(Date.now());
-    const checkIntervalRef = useRef<NodeJS.Timeout | null>(null);
+    const [permission, requestPermission] = useCameraPermissions();
+    const cameraRef = useRef<CameraView>(null);
+    const [isChecking, setIsChecking] = useState(false);
 
     useEffect(() => {
-        (async () => {
-            const { status } = await Camera.requestCameraPermissionsAsync();
-            setHasPermission(status === 'granted');
-        })();
-    }, []);
-
-    useEffect(() => {
-        if (!enabled) {
-            if (checkIntervalRef.current) {
-                clearInterval(checkIntervalRef.current);
-            }
-            return;
+        if (enabled && !permission?.granted) {
+            requestPermission();
         }
+    }, [enabled, permission, requestPermission]);
 
-        // Check every 2 seconds if we've seen a face recently
-        checkIntervalRef.current = setInterval(() => {
-            const timeSinceLastFace = Date.now() - lastFaceTime.current;
-            // If no face detected in last 3 seconds, trigger protection
-            const hasFace = timeSinceLastFace < 3000;
-            onFaceDetected(hasFace);
-        }, 2000);
+    useEffect(() => {
+        let interval: NodeJS.Timeout;
+
+        if (enabled && permission?.granted) {
+            interval = setInterval(async () => {
+                if (cameraRef.current && !isChecking) {
+                    setIsChecking(true);
+                    try {
+                        const photo = await cameraRef.current.takePictureAsync({
+                            quality: 0.3,
+                            skipProcessing: true,
+                            base64: false
+                        });
+
+                        if (photo?.uri) {
+                            const faces = await FaceDetector.detectFacesAsync(photo.uri, {
+                                mode: FaceDetector.FaceDetectorMode.fast,
+                                detectLandmarks: FaceDetector.FaceDetectorLandmarks.none,
+                                runClassifications: FaceDetector.FaceDetectorClassifications.none,
+                                minDetectionInterval: 100,
+                                tracking: false
+                            });
+
+                            const hasFace = faces.faces.length > 0;
+                            // console.log("Face detected:", hasFace);
+                            onFaceDetected(hasFace);
+                        }
+                    } catch (e) {
+                        console.warn("Face detection error:", e);
+                    } finally {
+                        setIsChecking(false);
+                    }
+                }
+            }, CHECK_INTERVAL);
+        }
 
         return () => {
-            if (checkIntervalRef.current) {
-                clearInterval(checkIntervalRef.current);
-            }
+            if (interval) clearInterval(interval);
         };
-    }, [enabled, onFaceDetected]);
+    }, [enabled, permission, isChecking]);
 
-    const handleFacesDetected = ({ faces }: { faces: FaceDetector.FaceFeature[] }) => {
-        if (faces.length > 0) {
-            // Check if face is looking at screen (not turned away)
-            const face = faces[0];
-            const isLookingAtScreen =
-                Math.abs(face.yawAngle || 0) < 30 && // Not turned left/right too much
-                Math.abs(face.rollAngle || 0) < 30;   // Not tilted too much
-
-            if (isLookingAtScreen) {
-                lastFaceTime.current = Date.now();
-            }
-        }
-    };
-
-    // Don't render if no permission or not enabled
-    if (!hasPermission || !enabled) {
+    if (!enabled || !permission?.granted) {
         return null;
     }
 
     return (
         <View style={styles.hiddenCamera}>
             <CameraView
+                ref={cameraRef}
                 style={styles.camera}
                 facing="front"
-                onFacesDetected={handleFacesDetected}
-                faceDetectorSettings={{
-                    mode: FaceDetector.FaceDetectorMode.fast,
-                    detectLandmarks: FaceDetector.FaceDetectorLandmarks.none,
-                    runClassifications: FaceDetector.FaceDetectorClassifications.none,
-                    minDetectionInterval: 500, // Check every 500ms
-                    tracking: false,
-                }}
+                mute={true}
+                animateShutter={false}
+                zoom={0}
             />
         </View>
     );
@@ -88,10 +87,15 @@ const styles = StyleSheet.create({
         height: 1,
         opacity: 0,
         overflow: 'hidden',
+        // Move completely off-screen
+        top: -2000,
+        left: -2000,
+        zIndex: -1,
     },
     camera: {
-        width: 100,
-        height: 100,
+        // Minimal size required for active stream, but hidden by parent
+        width: 10,
+        height: 10,
     },
 });
 

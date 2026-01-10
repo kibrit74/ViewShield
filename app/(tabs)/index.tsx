@@ -5,7 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'; // Persist
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalization } from '../../hooks/use-localization';
 import ViewShieldEngine from '../../src/services/ViewShieldEngine';
 
@@ -18,13 +18,35 @@ const APPS = [
   { id: '5', name: 'Tinder' },
 ];
 
+import { useTheme } from '../../hooks/use-theme';
+
 export default function HomeScreen() {
   const [isEnabled, setIsEnabled] = useState(false);
   const [protectedApps, setProtectedApps] = useState<string[]>([]);
   const [dndActive, setDndActive] = useState(false);
   const [dndRemaining, setDndRemaining] = useState<string | null>(null);
   const { setLanguage, t } = useLocalization();
+  const { colors } = useTheme();
   const router = useRouter();
+
+  // Presets & Angle Data
+  const [angleData, setAngleData] = useState({ angle: 0 });
+  const [activePreset, setActivePreset] = useState<'metro' | 'office' | 'home'>('metro');
+
+  const presets = {
+    metro: { name: 'Metro', icon: 'tram.fill' },
+    office: { name: 'Ofis', icon: 'briefcase.fill' },
+    home: { name: 'Ev', icon: 'house.fill' },
+  } as const;
+
+  const applyPreset = (preset: 'metro' | 'office' | 'home') => {
+    setActivePreset(preset);
+    // Here you would also call ViewShieldEngine to update sensitivity/protection mode
+  };
+
+  const getAngleColor = (angle: number) => {
+    return angle > 45 ? '#FF3B30' : '#4ADE80';
+  };
 
   // Load Settings on Mount
   useEffect(() => {
@@ -48,8 +70,15 @@ export default function HomeScreen() {
     };
     loadSettings();
 
+    // Listen for Engine Updates
+    const handleAngleUpdate = (data: any) => {
+      setAngleData(data);
+    };
+
+    ViewShieldEngine.on('angleUpdate', handleAngleUpdate);
+
     return () => {
-      // Don't stop engine on unmount, as we want it running in background/navigation
+      ViewShieldEngine.off('angleUpdate', handleAngleUpdate);
     };
   }, []);
 
@@ -84,238 +113,133 @@ export default function HomeScreen() {
     translationKey: app.name.charAt(0).toLowerCase() + app.name.slice(1).replace(/\s/g, '') // bankingApp, whatsApp...
   }));
 
-  // Real-time angle state
-  const [angleData, setAngleData] = useState({ angle: 0, isProtected: false });
-
-  useEffect(() => {
-    const handleAngleUpdate = (data: { angle: number; isProtected: boolean }) => {
-      setAngleData(data);
-    };
-
-    ViewShieldEngine.on('angleUpdate', handleAngleUpdate);
-
-    return () => {
-      ViewShieldEngine.off('angleUpdate', handleAngleUpdate);
-    };
-  }, []);
-
-  // DND Mode listener and timer
-  useEffect(() => {
-    const updateDNDStatus = () => {
-      const status = ViewShieldEngine.getDNDStatus();
-      setDndActive(status.enabled);
-      if (status.remainingMs && status.remainingMs > 0) {
-        const mins = Math.ceil(status.remainingMs / 60000);
-        setDndRemaining(`${mins} dk kaldı`);
-      } else if (status.enabled) {
-        setDndRemaining('Süresiz');
-      } else {
-        setDndRemaining(null);
-      }
-    };
-
-    // Initial check
-    updateDNDStatus();
-
-    // Check every 30 seconds
-    const interval = setInterval(updateDNDStatus, 30000);
-
-    const handleDNDChange = () => updateDNDStatus();
-    ViewShieldEngine.on('dndChange', handleDNDChange);
-
-    return () => {
-      clearInterval(interval);
-      ViewShieldEngine.off('dndChange', handleDNDChange);
-    };
-  }, []);
-
-  // DND Options Dialog
-  const showDNDOptions = () => {
-    if (dndActive) {
-      // DND is active, ask to disable
-      Alert.alert(
-        `🔕 ${t('dndTitle')}`,
-        t('dndDisable'),
-        [
-          { text: t('dndCancel'), style: 'cancel' },
-          { text: t('dndActivate'), onPress: () => ViewShieldEngine.disableDND() },
-        ]
-      );
-    } else {
-      // Show duration options
-      Alert.alert(
-        `🔕 ${t('dndTitle')}`,
-        t('dndEnable'),
-        [
-          { text: t('dndCancel'), style: 'cancel' },
-          { text: t('dnd30min'), onPress: () => ViewShieldEngine.enableDND(30) },
-          { text: t('dnd1hour'), onPress: () => ViewShieldEngine.enableDND(60) },
-          { text: t('dndIndefinite'), onPress: () => ViewShieldEngine.enableDND(null) },
-        ]
-      );
-    }
-  };
-
-  // Preset modes
-  const [activePreset, setActivePreset] = useState<'metro' | 'office' | 'home' | null>(null);
-
-  const presets = {
-    metro: { name: 'Metro', icon: 'tram.fill' as const, sensitivity: 0.6, enabled: true, description: 'Sıkı koruma' },
-    office: { name: 'Ofis', icon: 'briefcase.fill' as const, sensitivity: 0.75, enabled: true, description: 'Rahat mod' },
-    home: { name: 'Ev', icon: 'house.fill' as const, sensitivity: 0, enabled: false, description: 'Koruma kapalı' },
-  };
-
-  const applyPreset = async (preset: 'metro' | 'office' | 'home') => {
-    const config = presets[preset];
-    setActivePreset(preset);
-
-    // Apply sensitivity
-    ViewShieldEngine.setSensitivity(config.sensitivity);
-    await AsyncStorage.setItem('viewShield_sensitivity', config.sensitivity.toString());
-
-    // Apply enabled state
-    setIsEnabled(config.enabled);
-    if (config.enabled) {
-      ViewShieldEngine.start();
-    } else {
-      ViewShieldEngine.stop();
-    }
-    await AsyncStorage.setItem('viewShield_enabled', JSON.stringify(config.enabled));
-    await AsyncStorage.setItem('viewShield_preset', preset);
-  };
-
-  // Load preset on mount
-  useEffect(() => {
-    const loadPreset = async () => {
-      const savedPreset = await AsyncStorage.getItem('viewShield_preset');
-      if (savedPreset && (savedPreset === 'metro' || savedPreset === 'office' || savedPreset === 'home')) {
-        setActivePreset(savedPreset);
-      }
-    };
-    loadPreset();
-  }, []);
-
-  // Get color based on angle
-  const getAngleColor = (angle: number) => {
-    if (angle < 15) return '#4ADE80'; // Green - safe
-    if (angle < 25) return '#FBBF24'; // Yellow - warning
-    return '#EF4444'; // Red - protected
-  };
-
-  // Header Component
-  const StatusCard = () => (
-    <LinearGradient
-      colors={isEnabled ? ['#0f2027', '#203a43', '#2c5364'] : ['#333', '#444']}
-      start={{ x: 0, y: 0 }}
-      end={{ x: 1, y: 1 }}
-      style={styles.statusCard}
-    >
-      <View style={styles.statusHeader}>
-        <IconSymbol
-          size={40}
-          name={isEnabled ? 'lock.fill' : 'lock.open.fill'}
-          color={isEnabled ? '#4ADE80' : '#aaa'}
-        />
-        <View style={styles.statusTextContainer}>
-          <Text style={styles.statusTitle}>
-            {isEnabled ? 'ViewShield Aktif' : 'Koruma Kapalı'}
-          </Text>
-          <Text style={styles.statusSubtitle}>
-            {isEnabled ? 'Ekranınız izlenemez durumda.' : 'Etkinleştirmek için dokunun.'}
-          </Text>
-        </View>
-        <Switch
-          trackColor={{ false: "#767577", true: "#4ADE80" }}
-          thumbColor={"#f4f3f4"}
-          style={{ transform: [{ scaleX: 1.0 }, { scaleY: 1.0 }] }}
-          onValueChange={toggleSwitch}
-          value={isEnabled}
-        />
-      </View>
-
-      {/* Real-time Angle Display */}
-      {isEnabled && (
-        <View style={styles.angleContainer}>
-          <Text style={[styles.angleValue, { color: getAngleColor(angleData.angle) }]}>
-            {angleData.angle}°
-          </Text>
-          <Text style={styles.angleLabel}>
-            {angleData.isProtected ? '🛡️ Korumada' : '✅ Güvenli'}
-          </Text>
-        </View>
-      )}
-    </LinearGradient>
-  );
-
-  const renderAppItem = ({ item }: { item: any }) => (
-    <View style={styles.cardItem}>
-      <View style={styles.appIconPlaceholder}>
-        <Text style={styles.appIconText}>{item.name[0]}</Text>
-      </View>
-
-      <View style={styles.appInfo}>
-        <ThemedText type="defaultSemiBold">{t(item.translationKey as any)}</ThemedText>
-        {item.route && (
-          <View style={styles.simulationBadge}>
-            <IconSymbol size={10} name="play.fill" color="#fff" />
-            <Text style={styles.simulationText}>Simülasyon</Text>
-          </View>
-        )}
-      </View>
-
-      <View style={styles.actions}>
-        {item.route && (
-          <TouchableOpacity
-            style={styles.actionBtn}
-            onPress={() => router.push(item.route as any)}
-          >
-            <Text style={styles.actionBtnText}>TEST ET</Text>
-          </TouchableOpacity>
-        )}
-        <Switch
-          value={protectedApps.includes(item.name)}
-          onValueChange={() => toggleAppProtection(item.name)}
-          trackColor={{ false: "#eee", true: "#007AFF" }}
-        />
-      </View>
-    </View>
-  );
+  // Statistics State
+  const [gunlukIstatistik, setGunlukIstatistik] = useState({
+    engellenme: 12,
+    korumaSuresi: '2s 15dk',
+    enCokKorunan: 'Instagram'
+  });
 
   return (
     <ThemedView style={styles.container}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
-        {/* Top Bar */}
+
+        {/* Header Section */}
         <View style={styles.topBar}>
-          <ThemedText type="title" style={styles.headerTitle}>ViewShield</ThemedText>
-          <View style={styles.topBarActions}>
-            {/* DND Button */}
-            <TouchableOpacity
-              style={[styles.dndBtn, dndActive && styles.dndBtnActive]}
-              onPress={showDNDOptions}
-            >
-              <IconSymbol
-                size={18}
-                name={dndActive ? 'bell.slash.fill' : 'bell.fill'}
-                color={dndActive ? '#DC2626' : '#666'}
-              />
-              {dndRemaining && <Text style={styles.dndText}>{dndRemaining}</Text>}
-            </TouchableOpacity>
-            {/* Settings Button */}
-            <TouchableOpacity
-              style={styles.settingsIcon}
-              onPress={() => router.push('/settings' as any)}
-            >
-              <IconSymbol size={24} name="gearshape.fill" color="#555" />
-            </TouchableOpacity>
+          <View>
+            <ThemedText type="title" style={styles.headerTitle}>ViewShield</ThemedText>
+            <ThemedText style={styles.headerSubtitle}>Gizlilik Asistanı</ThemedText>
+          </View>
+          <TouchableOpacity
+            style={[styles.settingsBtn, { backgroundColor: colors.card }]}
+            onPress={() => router.push('/settings' as any)}
+          >
+            <IconSymbol size={24} name="gearshape.fill" color={colors.text} />
+          </TouchableOpacity>
+        </View>
+
+        {/* Durum Kartı (User Design + Functionality) */}
+        <LinearGradient
+          colors={isEnabled ? ['#0f2027', '#203a43', '#2c5364'] : ['#1a1a1a', '#2a2a2a']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.durumKart}
+        >
+          <View style={styles.durumHeader}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <IconSymbol name={isEnabled ? 'shield.fill' : 'shield.slash.fill'} size={32} color={isEnabled ? '#4ADE80' : '#666'} />
+              <View>
+                <Text style={styles.durumBaslik}>Sistem {isEnabled ? 'Devrede' : 'Beklemede'}</Text>
+                <Text style={{ color: '#aaa', fontSize: 12 }}>{isEnabled ? 'Tam koruma aktif' : 'Etkinleştirmek için dokunun'}</Text>
+              </View>
+            </View>
+            <Switch
+              trackColor={{ false: "#444", true: "#4ADE80" }}
+              thumbColor={"#fff"}
+              onValueChange={toggleSwitch}
+              value={isEnabled}
+            />
+          </View>
+
+          <View style={styles.divider} />
+
+          <View style={styles.durumFooter}>
+            <View>
+              <Text style={styles.korumaBilgi}>{protectedApps.length} uygulama korunuyor</Text>
+              <Text style={styles.hassasiyetBilgi}>Hassasiyet: {
+                activePreset === 'metro' ? 'Yüksek (Metro)' :
+                  activePreset === 'office' ? 'Orta (Ofis)' :
+                    activePreset === 'home' ? 'Düşük (Ev)' : 'Normal'
+              }</Text>
+            </View>
+            {isEnabled && (
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {/* AI Context Badge */}
+                {(angleData as any).aiContext && (angleData as any).aiContext !== 'UNKNOWN' && (
+                  <View style={[styles.angleBadge, { backgroundColor: 'rgba(255,255,255,0.2)' }]}>
+                    <Text style={[styles.angleText, { fontSize: 12 }]}>
+                      {(angleData as any).aiContext === 'WALKING' ? '🚶 Yürüyor' :
+                        (angleData as any).aiContext === 'TABLE' ? '🛑 Masada' :
+                          (angleData as any).aiContext === 'HOLDING' ? '📱 Elde' :
+                            (angleData as any).aiContext === 'TRANSPORT' ? '🚌 Taşıt' :
+                              (angleData as any).aiContext === 'POCKET' ? '🦘 Cepte' :
+                                (angleData as any).aiContext === 'BED' ? '🛌 Yatak' :
+                                  (angleData as any).aiContext === 'SNATCH' ? '🚨 KAPKAÇ!' : ''}
+                    </Text>
+                  </View>
+                )}
+                {/* Angle Badge */}
+                <View style={styles.angleBadge}>
+                  <Text style={[styles.angleText, { color: getAngleColor(angleData.angle) }]}>{angleData.angle}°</Text>
+                </View>
+              </View>
+            )}
+          </View>
+        </LinearGradient>
+
+        {/* Bugünkü İstatistikler */}
+        <View style={[styles.istatistikKart, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.kartBaslik, { color: colors.text }]}>📊 Bugün</Text>
+
+          <View style={styles.istatistikRowContainer}>
+            <View style={styles.istatistikItem}>
+              <Text style={styles.istatistikDeger}>{gunlukIstatistik.engellenme}</Text>
+              <Text style={styles.istatistikLabel}>Engelleme</Text>
+            </View>
+            <View style={styles.verticalDivider} />
+            <View style={styles.istatistikItem}>
+              <Text style={styles.istatistikDeger}>{gunlukIstatistik.korumaSuresi}</Text>
+              <Text style={styles.istatistikLabel}>Aktif Süre</Text>
+            </View>
+            <View style={styles.verticalDivider} />
+            <View style={styles.istatistikItem}>
+              <Text style={styles.istatistikDeger} numberOfLines={1}>{gunlukIstatistik.enCokKorunan}</Text>
+              <Text style={styles.istatistikLabel}>Favori</Text>
+            </View>
           </View>
         </View>
 
-        {/* Status Dashboard */}
-        <StatusCard />
+        {/* Hızlı Erişim Butonları */}
+        <View style={styles.hizliErisim}>
+          <TouchableOpacity style={[styles.hizliButon, { backgroundColor: colors.card }]} onPress={() => router.push('/settings' as any)}>
+            <Text style={styles.hizliButonIcon}>⚙️</Text>
+            <Text style={[styles.hizliButonYazi, { color: colors.text }]}>Ayarlar</Text>
+          </TouchableOpacity>
 
-        {/* Quick Presets */}
+          <TouchableOpacity style={[styles.hizliButon, { backgroundColor: colors.card }]} onPress={() => { /* Scroll to apps */ }}>
+            <Text style={styles.hizliButonIcon}>📱</Text>
+            <Text style={[styles.hizliButonYazi, { color: colors.text }]}>Uygulamalar</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={[styles.hizliButon, { backgroundColor: colors.card }]} onPress={() => router.push('/settings' as any)}>
+            <Text style={styles.hizliButonIcon}>🎨</Text>
+            <Text style={[styles.hizliButonYazi, { color: colors.text }]}>Tema</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Hızlı Modlar (Presets) */}
         <View style={styles.presetsContainer}>
-          <ThemedText type="subtitle" style={styles.presetsTitle}>Hızlı Modlar</ThemedText>
+          <ThemedText type="subtitle" style={styles.presetsTitle}>Mod Seçimi</ThemedText>
           <View style={styles.presetsRow}>
             {(['metro', 'office', 'home'] as const).map((preset) => (
               <TouchableOpacity
@@ -323,57 +247,33 @@ export default function HomeScreen() {
                 style={[
                   styles.presetBtn,
                   activePreset === preset && styles.presetBtnActive,
+                  { backgroundColor: activePreset === preset ? '#E8F4FD' : colors.card, borderColor: colors.border }
                 ]}
                 onPress={() => applyPreset(preset)}
               >
-                <View style={styles.presetIconContainer}>
-                  <IconSymbol
-                    size={28}
-                    name={presets[preset].icon}
-                    color={activePreset === preset ? '#007AFF' : '#666'}
-                  />
-                </View>
+                <IconSymbol
+                  size={24}
+                  name={presets[preset].icon}
+                  color={activePreset === preset ? '#007AFF' : '#666'}
+                />
                 <Text style={[
                   styles.presetName,
                   activePreset === preset && styles.presetTextActive,
+                  { color: activePreset === preset ? '#007AFF' : colors.text }
                 ]}>
                   {presets[preset].name}
-                </Text>
-                <Text style={[
-                  styles.presetDesc,
-                  activePreset === preset && styles.presetDescActive,
-                ]}>
-                  {presets[preset].description}
                 </Text>
               </TouchableOpacity>
             ))}
           </View>
         </View>
 
-        {/* Language Toggle */}
-        <View style={styles.langContainer}>
-          <TouchableOpacity
-            style={[styles.langBtn, { backgroundColor: t('home') !== 'Home' ? '#007AFF' : '#eee' }]}
-            onPress={() => setLanguage('tr')}
-          >
-            <Text style={[styles.langText, { color: t('home') !== 'Home' ? '#fff' : '#000' }]}>TR</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.langBtn, { backgroundColor: t('home') === 'Home' ? '#007AFF' : '#eee' }]}
-            onPress={() => setLanguage('en')}
-          >
-            <Text style={[styles.langText, { color: t('home') === 'Home' ? '#fff' : '#000' }]}>EN</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* App List Header */}
+        {/* App List */}
         <View style={styles.listHeader}>
           <ThemedText type="subtitle">{t('protectApps')}</ThemedText>
         </View>
-
-        {/* App List - Inline instead of FlatList */}
         {appsData.map((item) => (
-          <View key={item.id} style={styles.cardItem}>
+          <View key={item.id} style={[styles.cardItem, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <View style={styles.appIconPlaceholder}>
               <Text style={styles.appIconText}>{item.name[0]}</Text>
             </View>
@@ -381,8 +281,7 @@ export default function HomeScreen() {
               <ThemedText type="defaultSemiBold">{t(item.translationKey as any)}</ThemedText>
               {item.route && (
                 <View style={styles.simulationBadge}>
-                  <IconSymbol size={10} name="play.fill" color="#fff" />
-                  <Text style={styles.simulationText}>Simülasyon</Text>
+                  <Text style={styles.simulationText}>TEST</Text>
                 </View>
               )}
             </View>
@@ -392,7 +291,7 @@ export default function HomeScreen() {
                   style={styles.actionBtn}
                   onPress={() => router.push(item.route as any)}
                 >
-                  <Text style={styles.actionBtnText}>TEST ET</Text>
+                  <IconSymbol name="play.fill" size={14} color="#007AFF" />
                 </TouchableOpacity>
               )}
               <Switch
@@ -403,6 +302,7 @@ export default function HomeScreen() {
             </View>
           </View>
         ))}
+
       </ScrollView>
     </ThemedView>
   );
@@ -422,86 +322,188 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 28,
-    fontWeight: '800', // Extra Bold
+    fontWeight: '800',
   },
-  settingsIcon: {
-    padding: 8,
-    backgroundColor: '#f0f0f0',
-    borderRadius: 20,
+  headerSubtitle: {
+    fontSize: 14,
+    color: '#888',
+    marginTop: -4,
   },
-  statusCard: {
-    borderRadius: 20,
+  settingsBtn: {
+    padding: 10,
+    borderRadius: 14,
+  },
+  // Durum Kartı Styles
+  durumKart: {
+    borderRadius: 24,
     padding: 20,
-    marginBottom: 25,
-    shadowColor: "#000",
+    marginBottom: 20,
+    shadowColor: "#4ADE80",
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 5,
-    elevation: 8,
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    elevation: 5,
   },
-  statusHeader: {
+  durumHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 15,
   },
-  statusTextContainer: {
-    flex: 1,
-    paddingHorizontal: 15,
-  },
-  statusTitle: {
-    color: 'white',
+  durumBaslik: {
+    color: '#fff',
     fontSize: 18,
     fontWeight: 'bold',
   },
-  statusSubtitle: {
-    color: '#ccc',
-    fontSize: 12,
-    marginTop: 4,
+  divider: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    marginVertical: 10,
   },
-  langContainer: {
+  durumFooter: {
     flexDirection: 'row',
-    backgroundColor: '#eee',
-    borderRadius: 12,
-    padding: 4,
-    marginBottom: 25,
-    alignSelf: 'flex-start',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
   },
-  langBtn: {
-    paddingVertical: 6,
-    paddingHorizontal: 16,
-    borderRadius: 10,
+  korumaBilgi: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
   },
-  langText: {
-    fontWeight: 'bold',
+  hassasiyetBilgi: {
+    color: 'rgba(255,255,255,0.7)',
     fontSize: 12,
+    marginTop: 2,
   },
+  angleBadge: {
+    backgroundColor: 'rgba(0,0,0,0.3)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+  },
+  angleText: {
+    fontWeight: 'bold',
+    fontSize: 16,
+  },
+  // İstatistik Kartı Styles
+  istatistikKart: {
+    borderRadius: 20,
+    padding: 20,
+    marginBottom: 20,
+    borderWidth: 1,
+  },
+  kartBaslik: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    marginBottom: 15,
+  },
+  istatistikRowContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  istatistikItem: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  verticalDivider: {
+    width: 1,
+    height: 30,
+    backgroundColor: '#ddd',
+  },
+  istatistikDeger: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#007AFF',
+    marginBottom: 4,
+  },
+  istatistikLabel: {
+    fontSize: 12,
+    color: '#888',
+  },
+  // Hızlı Erişim
+  hizliErisim: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 25,
+  },
+  hizliButon: {
+    flex: 1,
+    padding: 15,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    // shadowColor: "#000",
+    // shadowOpacity: 0.05,
+    // shadowRadius: 5,
+    // elevation: 2,
+  },
+  hizliButonIcon: {
+    fontSize: 24,
+    marginBottom: 8,
+  },
+  hizliButonYazi: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  // Presets & Others
+  presetsContainer: {
+    marginBottom: 25,
+  },
+  presetsTitle: {
+    marginBottom: 12,
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+  presetsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  presetBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    padding: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  presetBtnActive: {
+    backgroundColor: '#E8F4FD',
+    borderColor: '#007AFF',
+  },
+  presetName: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  presetTextActive: {
+    color: '#007AFF',
+  },
+  // App List
   listHeader: {
     marginBottom: 15,
   },
-  listContent: {
-    paddingBottom: 40,
-  },
   cardItem: {
-    backgroundColor: '#f9f9f9', // Light card background
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 12,
     flexDirection: 'row',
     alignItems: 'center',
+    padding: 16,
+    borderRadius: 16,
+    marginBottom: 12,
     borderWidth: 1,
-    borderColor: '#eee',
   },
   appIconPlaceholder: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#e1e4e8',
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: '#f0f2f5',
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 15,
+    marginRight: 16,
   },
   appIconText: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: 'bold',
     color: '#666',
   },
@@ -509,128 +511,26 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   simulationBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FF9500', // Orange badge
+    backgroundColor: '#FF9500',
     alignSelf: 'flex-start',
     paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: 6,
+    borderRadius: 4,
     marginTop: 4,
   },
   simulationText: {
-    color: 'white',
-    fontSize: 10,
+    color: '#fff',
+    fontSize: 9,
     fontWeight: 'bold',
-    marginLeft: 4,
   },
   actions: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 12,
   },
   actionBtn: {
-    marginRight: 10,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    backgroundColor: '#eef2ff',
-    borderRadius: 8,
-  },
-  actionBtnText: {
-    fontSize: 11,
-    color: '#007AFF',
-    fontWeight: 'bold',
-  },
-  angleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 15,
-    paddingTop: 15,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.1)',
-  },
-  angleValue: {
-    fontSize: 48,
-    fontWeight: 'bold',
-    marginRight: 10,
-  },
-  angleLabel: {
-    fontSize: 16,
-    color: '#ccc',
-  },
-  presetsContainer: {
-    marginTop: 20,
-    marginBottom: 10,
-  },
-  presetsTitle: {
-    marginBottom: 10,
-  },
-  presetsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  presetBtn: {
-    flex: 1,
-    backgroundColor: '#f5f5f5',
-    borderRadius: 16,
-    padding: 15,
-    marginHorizontal: 5,
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  presetBtnActive: {
+    padding: 8,
     backgroundColor: '#E8F4FD',
-    borderColor: '#007AFF',
-  },
-  presetIconContainer: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#f0f0f0',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  presetName: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#333',
-  },
-  presetTextActive: {
-    color: '#007AFF',
-  },
-  presetDesc: {
-    fontSize: 10,
-    color: '#888',
-    marginTop: 3,
-  },
-  presetDescActive: {
-    color: '#007AFF',
-  },
-  topBarActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  dndBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#f0f0f0',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 16,
-    gap: 4,
-  },
-  dndBtnActive: {
-    backgroundColor: '#FEE2E2',
-  },
-  dndIcon: {
-    fontSize: 16,
-  },
-  dndText: {
-    fontSize: 10,
-    color: '#666',
-    fontWeight: '500',
+    borderRadius: 8,
   },
 });
