@@ -1,8 +1,10 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Location from 'expo-location';
 import * as Network from 'expo-network';
 import * as ScreenCapture from 'expo-screen-capture';
 import { Accelerometer, Gyroscope } from 'expo-sensors';
+import * as TaskManager from 'expo-task-manager';
 import { AppState, NativeModules, Platform, Vibration } from 'react-native';
 import { DEFAULT_SCHEDULES, ENGINE_CONFIG, PRESETS, PRIVACY_CONFIG, SENSOR_CONFIG } from '../config';
 import type { AccelerometerData, CamouflageType, EngineEventListener, EngineEventType, PatternType, ProtectionMode, ProtectionStrategy, ScheduleItem, ShakeAction } from '../types';
@@ -12,6 +14,20 @@ import SensorManager from './SensorManager';
 import SmartSensorAI from './SmartSensorAI';
 
 const { OverlayModule } = NativeModules;
+
+const HEARTBEAT_TASK = 'BACKGROUND_HEARTBEAT_TASK';
+
+// Define the background task (must be global)
+TaskManager.defineTask(HEARTBEAT_TASK, async ({ data, error }: any) => {
+  if (error) {
+    console.log('[ViewShield] Heartbeat task error:', error);
+    return;
+  }
+  if (data) {
+    // const { locations } = data; // We don't actually care about the location data
+    console.log('[ViewShield] Heartbeat Pulse');
+  }
+});
 
 
 
@@ -441,8 +457,40 @@ class ViewShieldEngine {
         // For now, let's just disable DND if it wasn't manually set? 
         // Simplifying: If isProtected, we ensure DND is OFF (unless user manually set it? Too complex for now).
         this.disableDND();
+        this.disableDND();
       }
     });
+
+    this.startHeartbeat();
+  }
+
+  private async startHeartbeat() {
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        console.log('[ViewShield] Foreground location permission denied');
+        return;
+      }
+
+      const bgStatus = await Location.requestBackgroundPermissionsAsync();
+      if (bgStatus.status === 'granted') {
+        console.log('[ViewShield] Starting Background Heartbeat...');
+        await Location.startLocationUpdatesAsync(HEARTBEAT_TASK, {
+          accuracy: Location.Accuracy.Balanced,
+          distanceInterval: 10, // Update every 10 meters
+          deferredUpdatesInterval: 5000, // Minimum 5 seconds between updates
+          foregroundService: {
+            notificationTitle: "ViewShield Active",
+            notificationBody: "Privacy protection is active in background.",
+            notificationColor: "#007AFF",
+          }
+        });
+      } else {
+        console.log('[ViewShield] Background location permission denied');
+      }
+    } catch (e) {
+      console.warn('[ViewShield] Failed to start heartbeat:', e);
+    }
   }
 
   public stop() {
@@ -475,6 +523,9 @@ class ViewShieldEngine {
 
     // Emit to UI
     this.emit('angleUpdate', { angle: 0, isProtected: false });
+
+    // Stop Heartbeat
+    Location.stopLocationUpdatesAsync(HEARTBEAT_TASK).catch(e => console.log('Error stopping heartbeat', e));
   }
 
   public setSensitivity(sensitivity: number) {
