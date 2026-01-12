@@ -5,8 +5,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage'; // Persist
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, AppState, Platform, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalization } from '../../hooks/use-localization';
+import OverlayModule from '../../modules/overlay';
 import ViewShieldEngine from '../../src/services/ViewShieldEngine';
 
 // Mock data for apps. In a real app, you'd use a native module to get installed apps.
