@@ -7,13 +7,14 @@ import { ThemedText } from '../components/themed-text';
 import { ThemedView } from '../components/themed-view';
 import { useLocalization } from '../hooks/use-localization';
 import { useTheme } from '../hooks/use-theme';
-import { CAMOUFLAGE_OPTIONS, PATTERN_COLORS, ScheduleItem } from '../src/config';
+import { CAMOUFLAGE_OPTIONS, ScheduleItem } from '../src/config';
 import AppDetection from '../src/services/AppDetection';
 import ViewShieldEngine from '../src/services/ViewShieldEngine';
 import type { CamouflageType, PatternType, ProtectionMode, ProtectionStrategy, ShakeAction } from '../src/types';
 
-export default async function SettingsScreen() {
+export default function SettingsScreen() {
   const [sensitivity, setSensitivity] = useState(0.5);
+  const [faceTracking, setFaceTracking] = useState(false);
   const [protectionStrategy, setProtectionStrategy] = useState<ProtectionStrategy>('hybrid');
   const [selectedPattern, setSelectedPattern] = useState<'lines' | 'noise' | 'text' | 'glitch'>('lines');
   const [protectionMode, setProtectionMode] = useState<ProtectionMode>('full');
@@ -40,7 +41,7 @@ export default async function SettingsScreen() {
         }
 
         const savedFaceTracking = await AsyncStorage.getItem('viewShield_faceTracking');
-        // setFaceTracking(savedFaceTracking === 'true');
+        setFaceTracking(savedFaceTracking === 'true');
 
         const savedPattern = await AsyncStorage.getItem('viewShield_pattern');
         if (savedPattern) {
@@ -106,6 +107,12 @@ export default async function SettingsScreen() {
     await AsyncStorage.setItem('viewShield_sensitivity', value.toString());
   };
 
+  const handleFaceTrackingToggle = async (value: boolean) => {
+    setFaceTracking(value);
+    ViewShieldEngine.setFaceTrackingEnabled(value);
+    await AsyncStorage.setItem('viewShield_faceTracking', value ? 'true' : 'false');
+  };
+
   const handleScheduleToggle = async (id: string, value: boolean) => {
     const newSchedules = schedules.map(s => s.id === id ? { ...s, enabled: value } : s);
     setSchedules(newSchedules);
@@ -162,6 +169,14 @@ export default async function SettingsScreen() {
     await AsyncStorage.setItem('viewShield_camouflageType', type);
   };
 
+  // Define PATTERN_COLORS locally with 'code' property
+  const PATTERN_COLORS = [
+    { name: 'Siyah', code: '#000000' },
+    { name: 'Gri', code: '#4b5563' },
+    { name: 'Koyu Mavi', code: '#1e3a8a' },
+    { name: 'Koyu Yeşil', code: '#064e3b' },
+  ];
+
   // Theme mode options
   const themeModes = [
     { key: 'system' as const, label: '🌓 Sistem', desc: 'Cihaz ayarına göre' },
@@ -207,6 +222,22 @@ export default async function SettingsScreen() {
             <Text style={[styles.labelText, { color: colors.textSecondary }]}>{t('lessSensitive') || 'Daha Az'}</Text>
             <Text style={[styles.labelText, { color: colors.textSecondary }]}>{t('moreSensitive') || 'Daha Hassas'}</Text>
           </View>
+        </View>
+
+
+        {/* Face Tracking Toggle */}
+        <View style={[styles.card, { backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
+          <View style={{ flex: 1, paddingRight: 10 }}>
+            <ThemedText type="subtitle">{t('faceTracking')}</ThemedText>
+            <ThemedText style={styles.description}>{t('faceTrackingDescription')}</ThemedText>
+            <Text style={{ fontSize: 11, color: '#FF3B30', marginTop: 4 }}>{t('faceTrackingWarning')}</Text>
+          </View>
+          <Switch
+            value={faceTracking}
+            onValueChange={handleFaceTrackingToggle}
+            trackColor={{ false: "#767577", true: "#4ADE80" }}
+            thumbColor={faceTracking ? "#fff" : "#f4f3f4"}
+          />
         </View>
 
         {/* Pattern Selection */}
@@ -255,15 +286,15 @@ export default async function SettingsScreen() {
           <View style={styles.colorRow}>
             {PATTERN_COLORS.map((c) => (
               <TouchableOpacity
-                key={c.value}
+                key={c.code}
                 style={[
                   styles.colorBtn,
-                  patternColor === c.value && styles.colorBtnActive,
-                  { backgroundColor: c.value }
+                  patternColor === c.code && styles.colorBtnActive,
+                  { backgroundColor: c.code }
                 ]}
-                onPress={() => handlePatternColorChange(c.value)}
+                onPress={() => handlePatternColorChange(c.code)}
               >
-                {patternColor === c.value && (
+                {patternColor === c.code && (
                   <Text style={styles.colorCheck}>✓</Text>
                 )}
               </TouchableOpacity>

@@ -1,4 +1,4 @@
-import { registerWebModule, NativeModule } from 'expo';
+import { NativeModule, registerWebModule } from 'expo';
 
 import { ChangeEventPayload } from './AppMonitor.types';
 
@@ -16,4 +16,5 @@ class AppMonitorModule extends NativeModule<AppMonitorModuleEvents> {
   }
 };
 
+// @ts-ignore
 export default registerWebModule(AppMonitorModule);

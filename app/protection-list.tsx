@@ -83,6 +83,39 @@ export default function ProtectionListScreen() {
                 )}
             </View>
 
+            {/* Quick Add Section */}
+            <View style={{ marginBottom: 20 }}>
+                <ThemedText style={[styles.label, { fontSize: 13, color: colors.textSecondary }]}>Sık Kullanılanlar:</ThemedText>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {[
+                        { name: 'WhatsApp', pkg: 'com.whatsapp' },
+                        { name: 'Instagram', pkg: 'com.instagram.android' },
+                        { name: 'Twitter', pkg: 'com.twitter.android' },
+                        { name: 'Galeri', pkg: 'com.sec.android.gallery3d' }, // Samsung Gallery example
+                        { name: 'Fotoğraflar', pkg: 'com.google.android.apps.photos' },
+                        { name: 'Banka (Genel)', pkg: 'com.ziraat.ziraatmobil' }, // Example bank
+                    ].map((app) => (
+                        <TouchableOpacity
+                            key={app.pkg}
+                            style={{
+                                backgroundColor: colors.card,
+                                borderWidth: 1,
+                                borderColor: colors.border,
+                                paddingVertical: 6,
+                                paddingHorizontal: 12,
+                                borderRadius: 16
+                            }}
+                            onPress={() => {
+                                AppDetection.addProtectedApp(app.pkg);
+                                loadApps();
+                            }}
+                        >
+                            <Text style={{ color: colors.text, fontSize: 12 }}>{app.name}</Text>
+                        </TouchableOpacity>
+                    ))}
+                </View>
+            </View>
+
             <FlatList
                 data={apps}
                 keyExtractor={(item) => item}

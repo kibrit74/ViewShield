@@ -48,6 +48,8 @@ class AppDetection extends EventEmitter {
   public isProtected(packageName: string): boolean {
     // If list is empty, treat ALL apps as protected (Default behavior)
     if (this.protectedApps.length === 0) return true;
+    // Always protect the host app in dev/demo mode
+    if (packageName === 'com.viewshield.demo') return true;
     return this.protectedApps.includes(packageName);
   }
 
@@ -57,7 +59,12 @@ class AppDetection extends EventEmitter {
   }
 
   private async loadProtectedApps() {
+    // Check if running in a browser-like environment (Web or Expo Go Web)
+    // OR just use a try-catch that silences the specific ReferenceError
     try {
+      // @ts-ignore
+      if (typeof window === 'undefined') return;
+
       const stored = await AsyncStorage.getItem('viewshield_protected_apps');
       if (stored) {
         this.protectedApps = JSON.parse(stored);

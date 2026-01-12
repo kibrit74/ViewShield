@@ -79,6 +79,8 @@ export default {
   start: 'Start',
 
   // Language
+  apps: "Apps",
+  theme: "Theme",
   language: 'Language',
   turkish: 'Türkçe',
   english: 'English',
@@ -90,4 +92,28 @@ export default {
   protectionModeFullDesc: 'Entire screen darkens',
   protectionModeDirectional: 'Directional',
   protectionModeDirectionalDesc: 'Only tilted side darkens',
+
+  // UI Labels
+  presetSelection: 'Mode Selection',
+  todayStats: 'Today\'s Statistics',
+  blockCount: 'Blocks',
+  activeTime: 'Active Time',
+  favoriteApp: 'Favorite',
+  testSimulations: 'Test Simulations',
+  testSimDesc: 'You can test protection on these screens:',
+  appsProtected: 'apps protected',
+  protectionListTitle: 'App List Management',
+  protectionListDesc: 'apps tracked',
+  noAppsAdded: 'No apps added yet.',
+  quickAccess: 'Quick Access',
+
+  // Secure Notification
+  secureNotificationTitle: 'Bank Verification Code',
+  secureNotificationMessage: 'Your verification code for login is: 123456. Do not share with anyone.',
+  liftToReveal: 'Lift to Reveal',
+  now: 'Now',
+  notificationTestBtn: 'Notification',
+  notificationTestTitle: 'Test Notification',
+  whatsappSim: 'WhatsApp',
+  bankingSim: 'Banking',
 };

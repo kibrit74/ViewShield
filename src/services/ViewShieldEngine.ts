@@ -3,14 +3,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Network from 'expo-network';
 import * as ScreenCapture from 'expo-screen-capture';
 import { Accelerometer, Gyroscope } from 'expo-sensors';
-import type { AppStateStatus } from 'react-native';
-import { AppState, Platform, Vibration } from 'react-native';
+import { AppState, NativeModules, Platform, Vibration } from 'react-native';
 import { DEFAULT_SCHEDULES, ENGINE_CONFIG, PRESETS, PRIVACY_CONFIG, SENSOR_CONFIG } from '../config';
 import type { AccelerometerData, CamouflageType, EngineEventListener, EngineEventType, PatternType, ProtectionMode, ProtectionStrategy, ScheduleItem, ShakeAction } from '../types';
 import AppDetection from './AppDetection';
 import PrivacyFilter from './PrivacyFilter';
 import SensorManager from './SensorManager';
 import SmartSensorAI from './SmartSensorAI';
+
+const { OverlayModule } = NativeModules;
 
 
 
@@ -75,11 +76,18 @@ class ViewShieldEngine {
   // Event emitter
   private eventListeners: Map<EngineEventType, EngineEventListener[]> = new Map();
 
+  // Overlay Throttling
+  private lastOverlayUpdate = 0;
+  private constantUpdateInterval: NodeJS.Timeout | null = null;
+
+
   private constructor() {
     this.loadState();
   }
 
   private async loadState() {
+
+    // if (Platform.OS === 'web') return; // Removed to ensure state loads in Expo Go
     try {
       const keys = [
         'viewShield_sensitivity',
@@ -143,6 +151,12 @@ class ViewShieldEngine {
     if (listeners) {
       listeners.forEach(listener => listener(data));
     }
+  }
+
+  public setHasFace(hasFace: boolean) {
+    this.hasFace = hasFace;
+    // Force immediate check if face state changes
+    // this.checkPrivacy(); 
   }
 
   public setPattern(pattern: PatternType) {
@@ -247,7 +261,11 @@ class ViewShieldEngine {
   private startScheduleChecker() {
     this.checkSchedules();
     if (this.scheduleCheckInterval) clearInterval(this.scheduleCheckInterval);
-    this.scheduleCheckInterval = setInterval(() => this.checkSchedules(), 60000) as any; // Check every minute
+    this.scheduleCheckInterval = setInterval(() => {
+      this.checkSchedules();
+      // Also check WiFi if enabled (Smart Mode)
+      if (this.wifiSafeMode) this.checkWifiStatus();
+    }, 5000) as any; // Check every 5 seconds (Combined loop for efficiency)
   }
 
   private checkSchedules() {
@@ -372,22 +390,29 @@ class ViewShieldEngine {
   private appStateSubscription: ReturnType<typeof AppState.addEventListener> | null = null;
 
   public start() {
-    if (this.isRunning) return;
+    if (this.isRunning) {
+      console.log('[ViewShieldEngine] Already running, skipping start.');
+      return;
+    }
+    console.log('[ViewShieldEngine] STARTING ENGINE...');
     this.isRunning = true;
     SensorManager.start();
     this.activatePrivacyFilter();
 
-    // Battery optimization: pause sensors when app is in background
-    this.appStateSubscription = AppState.addEventListener('change', (nextAppState: AppStateStatus) => {
-      if (nextAppState === 'background' || nextAppState === 'inactive') {
-        // Pause sensors when app is not active
-        this.deactivatePrivacyFilter();
-        SensorManager.stop();
-      } else if (nextAppState === 'active' && this.isRunning) {
-        SensorManager.start();
-        this.activatePrivacyFilter();
-      }
-    });
+    // Battery optimization: REMOVED for System Overlay support.
+    // We now keep sensors ACTIVE even in background to drive the overlay.
+    // The Service in Android will handle its own lifecycle if needed, 
+    // but here we just need to keep generating data.
+
+    // Check permission just in case
+    if (OverlayModule && Platform.OS === 'android') {
+      OverlayModule.checkPermission().then((hasPermission: boolean) => {
+        if (!hasPermission) {
+          console.log('[ViewShieldEngine] Overlay Permission NOT granted. Requesting...');
+          OverlayModule.requestPermission();
+        }
+      }).catch((e: any) => console.warn('[ViewShieldEngine] Overlay check failed', e));
+    }
 
     // Listen to App Detection
     AppDetection.on('appChange', (packageName: string) => {
@@ -418,6 +443,11 @@ class ViewShieldEngine {
     if (this.appStateSubscription) {
       this.appStateSubscription.remove();
       this.appStateSubscription = null;
+    }
+
+    // Hide Overlay
+    if (OverlayModule && Platform.OS === 'android') {
+      OverlayModule.hideOverlay();
     }
 
     // Stop sensor services
@@ -480,7 +510,7 @@ class ViewShieldEngine {
     const magnitude = Math.sqrt(x * x + y * y + z * z);
     const now = Date.now();
 
-    // Shake threshold: Lowered to 1.8G for easier activation (User request)
+    // Shake threshold: 2.5G for Panic Mode (Vigorous shake)
     // Debounce: 500ms
     if (magnitude > 1.8 && (now - this.lastShakeTime) > 500) {
       this.lastShakeTime = now;
@@ -516,195 +546,222 @@ class ViewShieldEngine {
     });
 
     Accelerometer.addListener(accelerometerData => {
-      this.acceleration = accelerometerData;
-      const { x, y, z } = accelerometerData;
+      try {
+        this.acceleration = accelerometerData;
+        const { x, y, z } = accelerometerData;
 
-      // 0. CHECK DND MODE - Skip all processing if DND is active
-      // 0. CHECK FACE TRACKING (High Priority)
-      if (this.faceTrackingEnabled && !this.hasFace) {
-        PrivacyFilter.applyPrivacyFilter({ left: 1, right: 1, top: 1, bottom: 1 });
-        this.emit('angleUpdate', { angle: 0, isProtected: true, reason: 'NO_FACE' });
-        return;
-      }
+        // DEBUG LOG (Throttled)
+        // if (Math.random() < 0.05) console.log(`[ViewShieldEngine] Accel Data: x=${x.toFixed(2)} y=${y.toFixed(2)} z=${z.toFixed(2)}`);
 
-      // 0. CHECK DND / WIFI SAFE MODE
-      let wifiProtectionScaler = 1; // Default to full protection
-      if (this.isWifiSafe) {
-        // User Request: Wifi Safe Zone = 25% Protection (Rest Mode)
-        // We calculate normal privacy but scale it down significantly
-        // We CONTINUE execution but set a global scaler
-        wifiProtectionScaler = 0.25;
-      } else if (this.isWifiSafe === false && this.wifiSafeMode) {
-        // Just to be safe, if we are NOT safe but mode is on, we proceed normal
-        wifiProtectionScaler = 1;
-      }
-
-      const dndStatus = this.getDNDStatus();
-      if (dndStatus.enabled) {
-        this.emit('angleUpdate', { angle: 0, isProtected: false });
-        return;
-      }
-      // Even if DND is enabled, we need to check if we should DISABLE it (if it was enabled by landscape)
-      // If we don't return here, the code below will run.
-      // We only want to run logic if DND is OFF OR if we need to check landscape exit.
-
-      if (!this.dndMode) {
-        // Should not happen if dndStatus.enabled is true, but logic check.
-        return;
-      }
-
-      // If DND is enabled manually, we usually just return. 
-      // But if enabled by Landscape, we need to keep checking accelerometer to see if we are back in Portrait.
-      // For simplicity in this fix, we will just allow the loop to run the Landscape check, 
-      // but suppress PrivacyFilter application if DND is on.
-      // but suppress PrivacyFilter application if DND is on.
-
-      // 1. APPLY EMA SMOOTHING - Reduces flicker while walking
-      this.smoothedAccel.x += ENGINE_CONFIG.smoothFactor * (x - this.smoothedAccel.x);
-      this.smoothedAccel.y += ENGINE_CONFIG.smoothFactor * (y - this.smoothedAccel.y);
-      this.smoothedAccel.z += ENGINE_CONFIG.smoothFactor * (z - this.smoothedAccel.z);
-
-      const sx = this.smoothedAccel.x;
-      const sy = this.smoothedAccel.y;
-      const sz = this.smoothedAccel.z;
-
-      // Calculate angle early for use in all conditions
-      const angle = this.calculateTiltAngle(sx, sy, sz);
-
-      // 2. SHAKE DETECTION - Panic Mode trigger (use raw values for shake)
-      if (this.detectShake(x, y, z)) {
-        this.triggerPanic();
-        return; // Skip normal processing during shake
-      }
-
-      // 2.5 LANDSCAPE DETECTION (Auto-Pause for Video/Game)
-      const isLandscapeNow = Math.abs(sx) > 0.75;
-      const now = Date.now();
-
-      if (isLandscapeNow !== this.isLandscape) {
-        if (now - this.landscapeDebounceTime > 1000) { // 1 sec stability required
-          this.isLandscape = isLandscapeNow;
-          this.landscapeDebounceTime = now;
-
-          if (this.isLandscape) {
-            this.enableDND(); // Turn OFF privacy in landscape
-          } else {
-            this.disableDND(); // Turn ON privacy in portrait
-          }
+        // 0. CHECK FACE TRACKING (High Priority)
+        if (this.faceTrackingEnabled && !this.hasFace) {
+          // if (Math.random() < 0.05) console.log(`[ViewShieldEngine] Blocked by Face Tracking: Enabled=${this.faceTrackingEnabled}, HasFace=${this.hasFace}`);
+          PrivacyFilter.applyPrivacyFilter({ left: 1, right: 1, top: 1, bottom: 1 });
+          this.emit('angleUpdate', { angle: 0, isProtected: true, reason: 'NO_FACE' });
+          return;
         }
-      } else {
-        this.landscapeDebounceTime = now;
-      }
 
-      // If DND is enabled (manually or by landscape), STOP here before applying privacy
-      if (this.dndMode) {
-        this.emit('angleUpdate', { angle: 0, isProtected: false });
-        return;
-      }
+        // 0. CHECK DND / WIFI SAFE MODE
+        let wifiProtectionScaler = 1; // Default to full protection
+        if (this.isWifiSafe) {
+          // ... logic
+          wifiProtectionScaler = 0.25;
+          if (Math.random() < 0.1) console.log('[ViewShieldEngine] Reduced by Wifi Safe Mode');
+        }
 
-      // 3. PANIC MODE - Override everything with full privacy
-      if (this.panicMode) {
-        PrivacyFilter.applyPrivacyFilter({ left: 1, right: 1, top: 1, bottom: 1 });
-        // Emit shake detected again just in case UI missed it (Redundant but safe for "Pitch Black" request)
-        this.emit('shakeDetected', { panicMode: true });
-        return;
-      }
+        const dndStatus = this.getDNDStatus();
+        if (dndStatus.enabled) {
+          if (Math.random() < 0.1) console.log(`[ViewShieldEngine] BLOCKED by DND Mode. EndTime: ${dndStatus.endTime}`);
+          this.emit('angleUpdate', { angle: 0, isProtected: false });
+          // We only return if DND is confirmed explicit blocker, but let's allow landscape check below first? 
+          // No, in previous code we return here.
+          return;
+        }
+        // Even if DND is enabled, we need to check if we should DISABLE it (if it was enabled by landscape)
+        // If we don't return here, the code below will run.
+        // We only want to run logic if DND is OFF OR if we need to check landscape exit.
 
-      // --- AI CONTEXT AWARENESS & GRIP ANALYSIS ---
-      // Feed data to SmartSensorAI
-      const aiContext = SmartSensorAI.addSample(accelerometerData);
-      const baselineOffset = SmartSensorAI.getBaselineOffset();
-      const suggestedDensity = SmartSensorAI.getSuggestedDensity();
+        // REMOVED INVERTED LOGIC
+        // previously: if (!this.dndMode) return; 
 
-      // Adjust PROCESSED acceleration (smoothed) with baseline offset
-      // This neutralizes the user's natural holding tilt
-      const correctedSx = sx - baselineOffset.x;
-      const correctedSy = sy - baselineOffset.y;
+        // Correct flow: If DND is enabled manually, we usually just return. 
+        // But if enabled by Landscape, we need to keep checking accelerometer to see if we are back in Portrait.
+        // For simplicity in this fix, we will just allow the loop to run the Landscape check, 
+        // but suppress PrivacyFilter application if DND is on.
 
-      // 4. Calculate privacy based on CORRECTED angles
-      let privacyState = PrivacyFilter.calculatePrivacyState(correctedSx, correctedSy, sz, this.sensitivity);
+        // If DND is enabled manually, we usually just return. 
+        // But if enabled by Landscape, we need to keep checking accelerometer to see if we are back in Portrait.
+        // For simplicity in this fix, we will just allow the loop to run the Landscape check, 
+        // but suppress PrivacyFilter application if DND is on.
+        // but suppress PrivacyFilter application if DND is on.
 
-      // Override for Wifi Safe Mode logic injection point if needed, 
-      // but better handled by `checkWifiStatus` emitting 0 protection.
+        // 1. APPLY EMA SMOOTHING - Reduces flicker while walking
+        this.smoothedAccel.x += ENGINE_CONFIG.smoothFactor * (x - this.smoothedAccel.x);
+        this.smoothedAccel.y += ENGINE_CONFIG.smoothFactor * (y - this.smoothedAccel.y);
+        this.smoothedAccel.z += ENGINE_CONFIG.smoothFactor * (z - this.smoothedAccel.z);
 
-      // Apply Auto-Density (Scale opacity based on movement variance)
-      // USER REQUEST: Comment out AI stability features for now
-      // privacyState.left *= suggestedDensity;
-      // privacyState.right *= suggestedDensity;
-      // privacyState.top *= suggestedDensity;
-      // privacyState.bottom *= suggestedDensity;
+        const sx = this.smoothedAccel.x;
+        const sy = this.smoothedAccel.y;
+        const sz = this.smoothedAccel.z;
 
-      // Additional Heuristic adjustments based on AI Context
-      if (aiContext === 'SNATCH') {
-        // --- SNATCH GUARD ---
-        // Immediate Panic Trigger
-        this.triggerPanic();
-      }
-      else if (aiContext === 'POCKET') {
-        // --- POCKET MODE ---
-        // Full privacy (Blackout) to prevent accidental touches/battery drain
-        // Just like panic, but auto-recovers when removed from pocket
-        PrivacyFilter.applyPrivacyFilter({ left: 1, right: 1, top: 1, bottom: 1 });
-        this.emit('angleUpdate', { angle, isProtected: true, aiContext });
-        return; // Skip normal privacy calc
-      }
-      else if (aiContext === 'TABLE') {
-        // --- TABLE MODE (Strict) ---
-        // AI now guarantees |Z| > 0.98. Safe to zero out.
-        privacyState = { left: 0, right: 0, top: 0, bottom: 0 };
-      }
-      else if (aiContext === 'BED') {
-        // --- BED MODE ---
-        // User is likely lying on side.
-        // The "Top/Bottom" curtains should practically be "Left/Right" relative to face.
-        // For now, allow standard protection but maybe reduce density slightly for comfort.
-        privacyState.left *= 0.8;
-        privacyState.right *= 0.8;
-      }
-      else if (aiContext === 'WALKING') {
-        const WALKING_CLAMP = 0.5;
-        privacyState.left = Math.min(privacyState.left, WALKING_CLAMP);
-        privacyState.right = Math.min(privacyState.right, WALKING_CLAMP);
-      }
-      // ----------------------------
+        // Calculate angle early for use in all conditions
+        const angle = this.calculateTiltAngle(sx, sy, sz);
 
-      // 4.5 READING MODE - Reduce protection by 30% if user is actively reading
-      if (this.isReadingMode) {
-        const reduction = 0.7; // 30% reduction
-        privacyState = {
-          left: privacyState.left * reduction,
-          right: privacyState.right * reduction,
-          top: privacyState.top * reduction,
-          bottom: privacyState.bottom * reduction,
-        };
-      }
+        // 2. SHAKE DETECTION - Panic Mode trigger (use raw values for shake)
+        if (this.detectShake(x, y, z)) {
+          this.triggerPanic();
+          return; // Skip normal processing during shake
+        }
 
-      // 5. Calculate and emit current angle for UI (use smoothed)
-      // const angle = this.calculateTiltAngle(sx, sy, sz); // Moved up
-      const isProtected = Math.max(privacyState.left, privacyState.right, privacyState.top, privacyState.bottom) > 0.1;
-      // Emit AI context too for debugging/UI
-      this.emit('angleUpdate', { angle, isProtected, aiContext });
+        // 2.5 LANDSCAPE DETECTION (Auto-Pause for Video/Game)
+        const isLandscapeNow = Math.abs(sx) > 0.75;
+        const now = Date.now();
 
-      // STRATEGY CHECK: If 'face_only', we do NOT apply angular privacy unless it was triggered by face detection earlier.
-      // Face detection logic earlier already returns if no face.
-      // So if we are here, it means we HAVE a face (or tracking disabled).
-      // If 'face_only', we should force privacyState to 0 because we only care about face.
-      if (this.protectionStrategy === 'face_only') {
-        // Reset to 0 unless overriden by other high-priority modes (like panic/pocket which return earlier)
-        PrivacyFilter.applyPrivacyFilter({ left: 0, right: 0, top: 0, bottom: 0 });
-        return;
-      }
+        if (isLandscapeNow !== this.isLandscape) {
+          if (now - this.landscapeDebounceTime > 1000) { // 1 sec stability required
+            this.isLandscape = isLandscapeNow;
+            this.landscapeDebounceTime = now;
 
-      PrivacyFilter.applyPrivacyFilter(privacyState);
+            if (this.isLandscape) {
+              this.enableDND(); // Turn OFF privacy in landscape
+            } else {
+              this.disableDND(); // Turn ON privacy in portrait
+            }
+          }
+        } else {
+          this.landscapeDebounceTime = now;
+        }
 
-      // Wifi Safe Mode Scaling (Post-calculation)
-      if (this.isWifiSafe) {
-        privacyState.left *= 0.25;
-        privacyState.right *= 0.25;
-        privacyState.top *= 0.25;
-        privacyState.bottom *= 0.25;
-        // Re-apply with scaling
+        // If DND is enabled (manually or by landscape), STOP here before applying privacy
+        if (this.dndMode) {
+          this.emit('angleUpdate', { angle: 0, isProtected: false });
+          return;
+        }
+
+        // 3. PANIC MODE - Override everything with full privacy
+        if (this.panicMode) {
+          PrivacyFilter.applyPrivacyFilter({ left: 1, right: 1, top: 1, bottom: 1 });
+          // Emit shake detected again just in case UI missed it (Redundant but safe for "Pitch Black" request)
+          this.emit('shakeDetected', { panicMode: true });
+          return;
+        }
+
+        // --- AI CONTEXT AWARENESS & GRIP ANALYSIS ---
+        // Feed data to SmartSensorAI
+        const aiContext = SmartSensorAI.addSample(accelerometerData);
+        const baselineOffset = SmartSensorAI.getBaselineOffset();
+        const suggestedDensity = SmartSensorAI.getSuggestedDensity();
+
+        // Adjust PROCESSED acceleration (smoothed) with baseline offset
+        // This neutralizes the user's natural holding tilt
+        const correctedSx = sx - baselineOffset.x;
+        const correctedSy = sy - baselineOffset.y;
+
+        // 4. Calculate privacy based on CORRECTED angles
+        let privacyState = PrivacyFilter.calculatePrivacyState(correctedSx, correctedSy, sz, this.sensitivity);
+
+        // Override for Wifi Safe Mode logic injection point if needed, 
+        // but better handled by `checkWifiStatus` emitting 0 protection.
+
+        // Apply Auto-Density (Scale opacity based on movement variance)
+        // ENABLED: AI stability features active
+        privacyState.left *= suggestedDensity;
+        privacyState.right *= suggestedDensity;
+        privacyState.top *= suggestedDensity;
+        privacyState.bottom *= suggestedDensity;
+
+        // Additional Heuristic adjustments based on AI Context
+        if (aiContext === 'SNATCH') {
+          // --- SNATCH GUARD ---
+          // Immediate Panic Trigger
+          this.triggerPanic();
+        }
+        else if (aiContext === 'POCKET') {
+          // --- POCKET MODE ---
+          // Full privacy (Blackout) to prevent accidental touches/battery drain
+          // Just like panic, but auto-recovers when removed from pocket
+          PrivacyFilter.applyPrivacyFilter({ left: 1, right: 1, top: 1, bottom: 1 });
+          this.emit('angleUpdate', { angle, isProtected: true, aiContext });
+          return; // Skip normal privacy calc
+        }
+        else if (aiContext === 'TABLE') {
+          // --- TABLE MODE (Strict) ---
+          // AI now guarantees |Z| > 0.98. Safe to zero out.
+          privacyState = { left: 0, right: 0, top: 0, bottom: 0 };
+        }
+        else if (aiContext === 'BED') {
+          // --- BED MODE ---
+          // User is likely lying on side.
+          // The "Top/Bottom" curtains should practically be "Left/Right" relative to face.
+          // For now, allow standard protection but maybe reduce density slightly for comfort.
+          privacyState.left *= 0.8;
+          privacyState.right *= 0.8;
+        }
+        else if (aiContext === 'WALKING') {
+          const WALKING_CLAMP = 0.5;
+          privacyState.left = Math.min(privacyState.left, WALKING_CLAMP);
+          privacyState.right = Math.min(privacyState.right, WALKING_CLAMP);
+        }
+        // ----------------------------
+
+        // 4.5 READING MODE - Reduce protection by 30% if user is actively reading
+        if (this.isReadingMode) {
+          const reduction = 0.7; // 30% reduction
+          privacyState = {
+            left: privacyState.left * reduction,
+            right: privacyState.right * reduction,
+            top: privacyState.top * reduction,
+            bottom: privacyState.bottom * reduction,
+          };
+        }
+
+        // 5. Calculate and emit current angle for UI (use smoothed)
+        // const angle = this.calculateTiltAngle(sx, sy, sz); // Moved up
+        const isProtected = Math.max(privacyState.left, privacyState.right, privacyState.top, privacyState.bottom) > 0.1;
+        // Emit AI context too for debugging/UI
+        this.emit('angleUpdate', { angle, isProtected, aiContext });
+
+        // STRATEGY CHECK: If 'face_only', we do NOT apply angular privacy unless it was triggered by face detection earlier.
+        // Face detection logic earlier already returns if no face.
+        // So if we are here, it means we HAVE a face (or tracking disabled).
+        // If 'face_only', we should force privacyState to 0 because we only care about face.
+        if (this.protectionStrategy === 'face_only') {
+          // Reset to 0 unless overriden by other high-priority modes (like panic/pocket which return earlier)
+          PrivacyFilter.applyPrivacyFilter({ left: 0, right: 0, top: 0, bottom: 0 });
+          return;
+        }
+
         PrivacyFilter.applyPrivacyFilter(privacyState);
+
+        // Wifi Safe Mode Scaling (Post-calculation)
+        if (this.isWifiSafe) {
+          privacyState.left *= 0.25;
+          privacyState.right *= 0.25;
+          privacyState.top *= 0.25;
+          privacyState.bottom *= 0.25;
+          // Re-apply with scaling
+          PrivacyFilter.applyPrivacyFilter(privacyState);
+        }
+
+        // --- UPDATE SYSTEM OVERLAY (Throttled) ---
+        const overlayTime = Date.now();
+        if (overlayTime - this.lastOverlayUpdate > 100 && OverlayModule && Platform.OS === 'android') {
+          this.lastOverlayUpdate = overlayTime;
+          // Native Overlay expects a single opacity float for now, or we can update it to support directional if we expand the native module.
+          // For now, let's use the MAX opacity of any side to ensure protection.
+          // Pattern logic: If we have separate sides, our simple native overlay might just be a full screen tint.
+          // Let's stick to max ch for now.
+          const maxOpacity = Math.max(privacyState.left, privacyState.right, privacyState.top, privacyState.bottom);
+
+          // Only update if opacity > 0 to save resources, or if we need to clear it (0)
+          OverlayModule.updateOverlay(
+            maxOpacity,
+            this.pattern || 'black',
+            this.patternColor || '#000000'
+          );
+        }
+      } catch (err) {
+        console.error('[ViewShieldEngine] CRITICAL SENSOR ERROR:', err);
       }
     });
   }

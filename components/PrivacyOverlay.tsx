@@ -1,104 +1,102 @@
 
 import { BlurView } from 'expo-blur';
-import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import Animated, { Easing, Extrapolation, interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import PrivacyFilter from '../src/services/PrivacyFilter';
 import ViewShieldEngine from '../src/services/ViewShieldEngine';
-import type { PatternType, ProtectionMode } from '../src/types';
+import type { PatternType } from '../src/types';
 import PrivacyPattern from './PrivacyPattern';
 
-// Smooth interpolation helper
-const lerp = (current: number, target: number, factor: number) => {
-  return current + (target - current) * factor;
-};
+// Create animated components to avoid inline style warnings
+const AnimatedView = Animated.createAnimatedComponent(View);
+const AnimatedBlurView = Animated.createAnimatedComponent(BlurView);
 
 const PrivacyOverlay: React.FC = () => {
-  const [privacyState, setPrivacyState] = useState({ left: 0, right: 0, top: 0, bottom: 0 });
-  const [displayOpacity, setDisplayOpacity] = useState(0);
+  // Shared Values for UI Thread performance
+  const opacityValue = useSharedValue(0);
   const [pattern, setPattern] = useState<PatternType>('lines');
-  const [panicActive, setPanicActive] = useState(false); // Local state for instant panic response
-  // const [protectionMode, setProtectionMode] = useState<ProtectionMode>(ViewShieldEngine.getProtectionMode());
-  // const [patternColor, setPatternColor] = useState<string>(ViewShieldEngine.getPatternColor());
-  const [protectionMode, setProtectionMode] = useState<ProtectionMode>('full');
+  const [panicActive, setPanicActive] = useState(false);
   const [patternColor, setPatternColor] = useState<string>('#000000');
-  const targetOpacityRef = useRef(0);
-  const { width, height } = useWindowDimensions();
+  // We keep track of whether we should render at all to save resources
+  const [shouldRender, setShouldRender] = useState(false);
+
+  // Performance mode check (if needed later)
+  const PERFORMANCE_MODE = false;
 
   useEffect(() => {
     // Initialize
     setPattern(ViewShieldEngine.getPattern());
-    setProtectionMode(ViewShieldEngine.getProtectionMode());
     setPatternColor(ViewShieldEngine.getPatternColor());
 
     const handlePrivacyChange = (state: { left: number; right: number; top: number; bottom: number }) => {
-      setPrivacyState(state);
-
       // Calculate max opacity for global smoothing logic
-      // In Directional mode, we might want to track the MAX of any side
       const maxOpacity = Math.max(state.left, state.right, state.top, state.bottom);
-      targetOpacityRef.current = maxOpacity;
 
-      // Ensure minimal processing if inactive
-      if (maxOpacity === 0) setDisplayOpacity(0);
+      // Reanimated update (UI Thread)
+      opacityValue.value = withTiming(maxOpacity, {
+        duration: 150, // Slightly faster for responsiveness
+        easing: Easing.linear
+      });
+
+      // Optimisation: Unmount content if fully transparent for a while
+      if (maxOpacity > 0.05 && !shouldRender) {
+        setShouldRender(true);
+      } else if (maxOpacity === 0 && shouldRender) {
+        // Delay unmount slightly to allow fade out
+        setTimeout(() => {
+          // Check if still 0 before unmounting (race condition check)
+          if (opacityValue.value < 0.01) setShouldRender(false);
+        }, 300);
+      }
     };
 
-    const handlePatternChange = (newPattern: any) => {
-      setPattern(newPattern);
-    };
-
-    const handleModeChange = (newMode: any) => {
-      setProtectionMode(newMode);
-    };
-
-
-
-
-
-
-    const handleColorChange = (newColor: any) => {
-      setPatternColor(newColor);
-    };
+    const handlePatternChange = (newPattern: any) => setPattern(newPattern);
+    const handleColorChange = (newColor: any) => setPatternColor(newColor);
 
     const handleShake = (data: { panicMode: boolean }) => {
       if (data.panicMode) {
         setPanicActive(true);
-        // Reset local panic state after 5s (sync with Engine)
         setTimeout(() => setPanicActive(false), 5000);
       }
     };
 
+    // Subscriptions
     PrivacyFilter.on('privacyChange', handlePrivacyChange as any);
     ViewShieldEngine.on('patternChange', handlePatternChange as any);
-    ViewShieldEngine.on('protectionModeChange', handleModeChange as any);
     ViewShieldEngine.on('patternColorChange', handleColorChange as any);
     ViewShieldEngine.on('shakeDetected', handleShake as any);
-
-    const smoothingInterval = setInterval(() => {
-      setDisplayOpacity(prev => {
-        const target = targetOpacityRef.current;
-        if (target === 0 && prev < 0.1) return 0;
-        const speed = target > prev ? 0.3 : (target === 0 ? 0.25 : 0.15);
-        const newValue = lerp(prev, target, speed);
-        if (Math.abs(newValue - target) < 0.02) return target;
-        return newValue;
-      });
-    }, 32);
 
     return () => {
       PrivacyFilter.off('privacyChange', handlePrivacyChange as any);
       ViewShieldEngine.off('patternChange', handlePatternChange as any);
-      ViewShieldEngine.off('protectionModeChange', handleModeChange as any);
       ViewShieldEngine.off('patternColorChange', handleColorChange as any);
       ViewShieldEngine.off('shakeDetected', handleShake as any);
-      clearInterval(smoothingInterval);
     };
-  }, []);
+  }, [shouldRender]); // Re-bind if render state changes? No, deps should be empty ideally but setShouldRender is stable.
 
-  // PANIC OVERLAY - Absolute Blackout
+  // Animated Styles
+  const containerStyle = useAnimatedStyle(() => {
+    return {
+      opacity: opacityValue.value,
+    };
+  });
+
+  const blurStyle = useAnimatedStyle(() => {
+    // Only blur if opacity is high enough to matter (mapped via interpolate)
+    const opacity = interpolate(
+      opacityValue.value,
+      [0, 0.05, 1], // Start showing immediately after 0.05
+      [0, 1, 1],    // Map 0.05 -> 1 (Max blur quickly)
+      Extrapolation.CLAMP
+    );
+    return { opacity };
+  });
+
+  // PANIC OVERLAY - Absolute Blackout (JS State is fine for this rare event)
   if (panicActive) {
     return (
       <View style={[StyleSheet.absoluteFill, { backgroundColor: '#000', zIndex: 9999 }]}>
-        {/* Optional: Show a subtle "Protected" icon or just pure black */}
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <PrivacyPattern opacity={0.2} type='text' color='#333' />
         </View>
@@ -106,32 +104,31 @@ const PrivacyOverlay: React.FC = () => {
     );
   }
 
-  if (displayOpacity <= 0.08) return null;
-
-
-  // Full mode: original behavior
-  const intensity = displayOpacity * 100;
-  // Performance optimization: Disable expensive Blur and Patterns if needed
-  const PERFORMANCE_MODE = false;
+  // Optimization: Don't render anything if protection is effectively off
+  if (!shouldRender && !panicActive) return null;
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      {/* Main Container with Opacity Control */}
+      <AnimatedView style={[StyleSheet.absoluteFill, containerStyle]} pointerEvents="none">
 
-        {/* Base Dim - Always active */}
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(0,0,0, ${displayOpacity * (PERFORMANCE_MODE ? 0.98 : 0.92)})` }]} />
+        {/* 1. Base Dim Layer (Dark Background) */}
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: '#000000' }]} />
 
-        {/* Blur Layer (reduced intensity for performance) - Skip in Perf Mode */}
-        {!PERFORMANCE_MODE && displayOpacity > 0.4 && (
-          <BlurView intensity={intensity * 0.5} style={StyleSheet.absoluteFill} tint="dark" />
+        {/* 2. Blur Layer (Conditional) */}
+        {!PERFORMANCE_MODE && (
+          <AnimatedBlurView
+            intensity={50} // Fixed intensity, we fade the view instead
+            style={[StyleSheet.absoluteFill, blurStyle]}
+            tint="dark"
+          />
         )}
-      </View>
 
-      {/* Pattern Layer - Skip in Perf Mode */}
-      {!PERFORMANCE_MODE && (
-        <PrivacyPattern opacity={displayOpacity} type={pattern} color={patternColor} />
-      )}
-
+        {/* 3. Pattern Layer */}
+        {!PERFORMANCE_MODE && (
+          <PrivacyPattern opacity={1} type={pattern} color={patternColor} />
+        )}
+      </AnimatedView>
     </View>
   );
 };

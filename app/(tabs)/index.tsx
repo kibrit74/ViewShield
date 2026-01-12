@@ -10,38 +10,73 @@ import { useLocalization } from '../../hooks/use-localization';
 import ViewShieldEngine from '../../src/services/ViewShieldEngine';
 
 // Mock data for apps. In a real app, you'd use a native module to get installed apps.
-const APPS = [
-  { id: '1', name: 'Banking App', route: '/simulation/banking' },
-  { id: '2', name: 'WhatsApp', route: '/simulation/whatsapp' },
-  { id: '3', name: 'Photos' },
-  { id: '4', name: 'Instagram' },
-  { id: '5', name: 'Tinder' },
-];
 
+
+
+import FaceTracker from '../../components/FaceTracker';
+import { SecureNotification } from '../../components/SecureNotification';
 import { useTheme } from '../../hooks/use-theme';
 
 export default function HomeScreen() {
   const [isEnabled, setIsEnabled] = useState(false);
   const [protectedApps, setProtectedApps] = useState<string[]>([]);
   const [dndActive, setDndActive] = useState(false);
+
   const [dndRemaining, setDndRemaining] = useState<string | null>(null);
+  const [faceTrackingEnabled, setFaceTrackingEnabled] = useState(false);
   const { setLanguage, t } = useLocalization();
   const { colors } = useTheme();
   const router = useRouter();
 
+  const handleFaceDetected = (hasFace: boolean) => {
+    // Directly update engine state
+    ViewShieldEngine.setHasFace(hasFace);
+  };
+
   // Presets & Angle Data
   const [angleData, setAngleData] = useState({ angle: 0 });
   const [activePreset, setActivePreset] = useState<'metro' | 'office' | 'home'>('metro');
+  const [showNotification, setShowNotification] = useState(false);
 
+  // Preset Configurations
+  // Tuned for user preference (0.8, 0.55, 0.35)
   const presets = {
-    metro: { name: 'Metro', icon: 'tram.fill' },
-    office: { name: 'Ofis', icon: 'briefcase.fill' },
-    home: { name: 'Ev', icon: 'house.fill' },
-  } as const;
+    metro: {
+      name: t('presetMetro'),
+      icon: 'train.side.front.car',
+      sensitivity: 0.80, // User requested: 80 (was 2.0)
+      mode: 'full',
+      desc: t('presetMetroDesc')
+    },
+    office: {
+      name: t('presetOffice'),
+      icon: 'briefcase',
+      sensitivity: 0.55, // User requested: 55 (was 1.0)
+      mode: 'directional',
+      desc: t('presetOfficeDesc')
+    },
+    home: {
+      name: t('presetHome'),
+      icon: 'house',
+      sensitivity: 0.35, // User requested: 35 (was 0.4)
+      mode: 'directional',
+      desc: t('presetHomeDesc')
+    }
+  };
 
-  const applyPreset = (preset: 'metro' | 'office' | 'home') => {
+  const applyPreset = async (preset: 'metro' | 'office' | 'home') => {
+    // ... code remains same but uses new values above
+    const config = presets[preset];
     setActivePreset(preset);
-    // Here you would also call ViewShieldEngine to update sensitivity/protection mode
+
+    // Update Engine
+    ViewShieldEngine.setSensitivity(config.sensitivity);
+    // ViewShieldEngine.setProtectionMode(config.mode as any); 
+
+    // Haptic Feedback
+    import('expo-haptics').then(Haptics => {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    });
   };
 
   const getAngleColor = (angle: number) => {
@@ -53,7 +88,11 @@ export default function HomeScreen() {
     const loadSettings = async () => {
       try {
         const storedEnabled = await AsyncStorage.getItem('viewShield_enabled');
+
         const storedApps = await AsyncStorage.getItem('viewShield_apps');
+        const storedFace = await AsyncStorage.getItem('viewShield_faceTracking'); // Load setting locally too
+
+        if (storedFace === 'true') setFaceTrackingEnabled(true);
 
         if (storedEnabled !== null) {
           const enabled = JSON.parse(storedEnabled);
@@ -107,11 +146,7 @@ export default function HomeScreen() {
     await AsyncStorage.setItem('viewShield_apps', JSON.stringify(newApps));
   };
 
-  // Update APPS to use translation keys
-  const appsData = APPS.map(app => ({
-    ...app,
-    translationKey: app.name.charAt(0).toLowerCase() + app.name.slice(1).replace(/\s/g, '') // bankingApp, whatsApp...
-  }));
+
 
   // Statistics State
   const [gunlukIstatistik, setGunlukIstatistik] = useState({
@@ -165,81 +200,62 @@ export default function HomeScreen() {
 
           <View style={styles.durumFooter}>
             <View>
-              <Text style={styles.korumaBilgi}>{protectedApps.length} uygulama korunuyor</Text>
-              <Text style={styles.hassasiyetBilgi}>Hassasiyet: {
-                activePreset === 'metro' ? 'Yüksek (Metro)' :
-                  activePreset === 'office' ? 'Orta (Ofis)' :
-                    activePreset === 'home' ? 'Düşük (Ev)' : 'Normal'
+              <Text style={styles.korumaBilgi}>{protectedApps.length} {t('appsProtected')}</Text>
+              <Text style={styles.hassasiyetBilgi}>{t('sensitivity')}: {
+                activePreset === 'metro' ? `${t('presetMetro')} (${t('moreSensitive')})` :
+                  activePreset === 'office' ? `${t('presetOffice')} (Normal)` :
+                    activePreset === 'home' ? `${t('presetHome')} (${t('lessSensitive')})` : 'Normal'
               }</Text>
             </View>
-            {isEnabled && (
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                {/* AI Context Badge */}
-                {(angleData as any).aiContext && (angleData as any).aiContext !== 'UNKNOWN' && (
-                  <View style={[styles.angleBadge, { backgroundColor: 'rgba(255,255,255,0.2)' }]}>
-                    <Text style={[styles.angleText, { fontSize: 12 }]}>
-                      {(angleData as any).aiContext === 'WALKING' ? '🚶 Yürüyor' :
-                        (angleData as any).aiContext === 'TABLE' ? '🛑 Masada' :
-                          (angleData as any).aiContext === 'HOLDING' ? '📱 Elde' :
-                            (angleData as any).aiContext === 'TRANSPORT' ? '🚌 Taşıt' :
-                              (angleData as any).aiContext === 'POCKET' ? '🦘 Cepte' :
-                                (angleData as any).aiContext === 'BED' ? '🛌 Yatak' :
-                                  (angleData as any).aiContext === 'SNATCH' ? '🚨 KAPKAÇ!' : ''}
-                    </Text>
-                  </View>
-                )}
-                {/* Angle Badge */}
-                <View style={styles.angleBadge}>
-                  <Text style={[styles.angleText, { color: getAngleColor(angleData.angle) }]}>{angleData.angle}°</Text>
-                </View>
-              </View>
-            )}
           </View>
         </LinearGradient>
 
+        // ...
+
+        {/* Invisible Face Tracker */}
+        <FaceTracker enabled={faceTrackingEnabled} onFaceDetected={handleFaceDetected} />
+
         {/* Bugünkü İstatistikler */}
         <View style={[styles.istatistikKart, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={[styles.kartBaslik, { color: colors.text }]}>📊 Bugün</Text>
+          <Text style={[styles.kartBaslik, { color: colors.text }]}>📊 {t('todayStats')}</Text>
 
           <View style={styles.istatistikRowContainer}>
             <View style={styles.istatistikItem}>
               <Text style={styles.istatistikDeger}>{gunlukIstatistik.engellenme}</Text>
-              <Text style={styles.istatistikLabel}>Engelleme</Text>
+              <Text style={styles.istatistikLabel}>{t('blockCount')}</Text>
             </View>
             <View style={styles.verticalDivider} />
             <View style={styles.istatistikItem}>
               <Text style={styles.istatistikDeger}>{gunlukIstatistik.korumaSuresi}</Text>
-              <Text style={styles.istatistikLabel}>Aktif Süre</Text>
+              <Text style={styles.istatistikLabel}>{t('activeTime')}</Text>
             </View>
             <View style={styles.verticalDivider} />
             <View style={styles.istatistikItem}>
               <Text style={styles.istatistikDeger} numberOfLines={1}>{gunlukIstatistik.enCokKorunan}</Text>
-              <Text style={styles.istatistikLabel}>Favori</Text>
+              <Text style={styles.istatistikLabel}>{t('favoriteApp')}</Text>
             </View>
           </View>
         </View>
 
         {/* Hızlı Erişim Butonları */}
-        <View style={styles.hizliErisim}>
-          <TouchableOpacity style={[styles.hizliButon, { backgroundColor: colors.card }]} onPress={() => router.push('/settings' as any)}>
-            <Text style={styles.hizliButonIcon}>⚙️</Text>
-            <Text style={[styles.hizliButonYazi, { color: colors.text }]}>Ayarlar</Text>
-          </TouchableOpacity>
+        <View style={styles.presetsContainer}>
+          <ThemedText type="subtitle" style={styles.presetsTitle}>{t('quickAccess')}</ThemedText>
+          <View style={styles.presetsRow}>
+            <TouchableOpacity style={[styles.presetBtn, { backgroundColor: colors.card }]} onPress={() => router.push('/settings' as any)}>
+              <IconSymbol size={24} name="gearshape.fill" color={colors.text} />
+              <Text style={[styles.presetName, { color: colors.text }]}>{t('settings')}</Text>
+            </TouchableOpacity>
 
-          <TouchableOpacity style={[styles.hizliButon, { backgroundColor: colors.card }]} onPress={() => { /* Scroll to apps */ }}>
-            <Text style={styles.hizliButonIcon}>📱</Text>
-            <Text style={[styles.hizliButonYazi, { color: colors.text }]}>Uygulamalar</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={[styles.hizliButon, { backgroundColor: colors.card }]} onPress={() => router.push('/settings' as any)}>
-            <Text style={styles.hizliButonIcon}>🎨</Text>
-            <Text style={[styles.hizliButonYazi, { color: colors.text }]}>Tema</Text>
-          </TouchableOpacity>
+            <TouchableOpacity style={[styles.presetBtn, { backgroundColor: colors.card }]} onPress={() => router.push('/protection-list' as any)}>
+              <IconSymbol size={24} name="shield.lefthalf.filled" color={colors.text} />
+              <Text style={[styles.presetName, { color: colors.text }]}>{t('protectApps')}</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Hızlı Modlar (Presets) */}
         <View style={styles.presetsContainer}>
-          <ThemedText type="subtitle" style={styles.presetsTitle}>Mod Seçimi</ThemedText>
+          <ThemedText type="subtitle" style={styles.presetsTitle}>{t('presetSelection')}</ThemedText>
           <View style={styles.presetsRow}>
             {(['metro', 'office', 'home'] as const).map((preset) => (
               <TouchableOpacity
@@ -253,7 +269,7 @@ export default function HomeScreen() {
               >
                 <IconSymbol
                   size={24}
-                  name={presets[preset].icon}
+                  name={presets[preset].icon as any}
                   color={activePreset === preset ? '#007AFF' : '#666'}
                 />
                 <Text style={[
@@ -267,41 +283,73 @@ export default function HomeScreen() {
             ))}
           </View>
         </View>
+        {/* Simulation / Test Zone */}
+        {/* Simulation / Test Zone - HIDDEN FOR REAL APP
+        <View style={styles.presetsContainer}>
+          <ThemedText type="subtitle" style={styles.presetsTitle}>{t('testSimulations')}</ThemedText>
+          <Text style={{ color: '#888', fontSize: 12, marginBottom: 10 }}>{t('testSimDesc')}</Text>
+          <View style={styles.presetsRow}>
+            <TouchableOpacity
+              style={[styles.presetBtn, { backgroundColor: '#25D366', borderColor: '#25D366' }]}
+              onPress={() => router.push('/simulation/whatsapp' as any)}
+            >
+              <IconSymbol size={24} name="message.fill" color="#fff" />
+              <Text style={[styles.presetName, { color: '#fff' }]}>WhatsApp</Text>
+            </TouchableOpacity>
 
-        {/* App List */}
-        <View style={styles.listHeader}>
-          <ThemedText type="subtitle">{t('protectApps')}</ThemedText>
+            <TouchableOpacity
+              style={[styles.presetBtn, { backgroundColor: '#007AFF', borderColor: '#007AFF' }]}
+              onPress={() => router.push('/simulation/banking' as any)}
+            >
+              <IconSymbol size={24} name="creditcard.fill" color="#fff" />
+              <Text style={[styles.presetName, { color: '#fff' }]}>Bankacılık</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.actionBtn, { backgroundColor: '#F2F2F7', borderWidth: 1, borderColor: '#ccc', flexDirection: 'row', alignItems: 'center', gap: 8 }]}
+              onPress={() => {
+                setShowNotification(true);
+                setTimeout(() => setShowNotification(false), 8000); // Auto hide after 8s
+              }}
+            >
+              <IconSymbol size={20} name="bell.fill" color="#666" />
+              <Text style={{ color: '#333', fontSize: 13, fontWeight: '600' }}>{t('notificationTestBtn')}</Text>
+            </TouchableOpacity>
+          </View>
         </View>
-        {appsData.map((item) => (
-          <View key={item.id} style={[styles.cardItem, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <View style={styles.appIconPlaceholder}>
-              <Text style={styles.appIconText}>{item.name[0]}</Text>
+        */}
+
+        {/* Secure Notification UI */}
+        <SecureNotification
+          visible={showNotification}
+          title="Banka Onay Kodu"
+          message="Giriş için onay kodunuz: 123456. Lütfen kimseyle paylaşmayınız."
+          onClose={() => setShowNotification(false)}
+        />
+
+        {/* Protected Apps Usage Summary */}
+        <View style={styles.listHeader}>
+          <ThemedText type="subtitle">{t('protectApps') || 'Korunan Uygulamalar'}</ThemedText>
+        </View>
+        <TouchableOpacity
+          style={[styles.cardItem, { backgroundColor: colors.card, borderColor: colors.border, justifyContent: 'space-between' }]}
+          onPress={() => router.push('/protection-list' as any)}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={[styles.appIconPlaceholder, { backgroundColor: colors.tint + '20' }]}>
+              <IconSymbol name="shield.fill" size={24} color={colors.tint} />
             </View>
-            <View style={styles.appInfo}>
-              <ThemedText type="defaultSemiBold">{t(item.translationKey as any)}</ThemedText>
-              {item.route && (
-                <View style={styles.simulationBadge}>
-                  <Text style={styles.simulationText}>TEST</Text>
-                </View>
-              )}
-            </View>
-            <View style={styles.actions}>
-              {item.route && (
-                <TouchableOpacity
-                  style={styles.actionBtn}
-                  onPress={() => router.push(item.route as any)}
-                >
-                  <IconSymbol name="play.fill" size={14} color="#007AFF" />
-                </TouchableOpacity>
-              )}
-              <Switch
-                value={protectedApps.includes(item.name)}
-                onValueChange={() => toggleAppProtection(item.name)}
-                trackColor={{ false: "#eee", true: "#007AFF" }}
-              />
+            <View>
+              <ThemedText type="defaultSemiBold">Uygulama Listesi Yönetimi</ThemedText>
+              <ThemedText style={{ color: '#888', fontSize: 12 }}>
+                {protectedApps.length > 0
+                  ? `${protectedApps.length} uygulama takip ediliyor.`
+                  : 'Henüz uygulama eklenmedi.'}
+              </ThemedText>
             </View>
           </View>
-        ))}
+          <IconSymbol name="chevron.right" size={20} color="#ccc" />
+        </TouchableOpacity>
 
       </ScrollView>
     </ThemedView>

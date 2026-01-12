@@ -87,21 +87,31 @@ class SmartSensorAI {
     private updateLearning(data: AccelerometerData, context: UserContext) {
         // 1. Grip Analysis (Muscle Memory Learning)
         if (context === 'HOLDING') {
+            // Adaptive Learning Rate: Faster initially, slower as it stabilizes (simplified to constant for now)
             this.baselineTilt.x = this.baselineTilt.x * (1 - this.LEARNING_RATE) + data.x * this.LEARNING_RATE;
             this.baselineTilt.y = this.baselineTilt.y * (1 - this.LEARNING_RATE) + data.y * this.LEARNING_RATE;
+            // console.log(`[SmartSensorAI] Learning Grip: ${this.baselineTilt.x.toFixed(3)}, ${this.baselineTilt.y.toFixed(3)}`);
         }
 
         // 2. Auto-Density Calculation (using confirmed context for stability)
+        // Map variance (0.00 - 0.20+) to Density (1.0 - 0.4)
+        // 0.00 -> 1.0 (Full Density)
+        // 0.20 -> 0.4 (High Transparency for Safety)
+
         const variance = this.calculateVariance();
+        const MIN_DENSITY = 0.3;
+        const MAX_VARIANCE_THRESHOLD = 0.15; // Point at which we reach min density
 
-        let targetDensity = 1.0;
-        // In Walking, we want significant transparency to avoid visual noise/danger
-        if (context === 'WALKING' || variance > 0.15) targetDensity = 0.4;
-        else if (variance > 0.05) targetDensity = 0.6;
-        else if (variance > 0.02) targetDensity = 0.8;
-        else targetDensity = 1.0;
+        // Linear Interpolation: Density = 1.0 - (variance / MAX) * (1 - MIN)
+        let targetDensity = 1.0 - (Math.min(variance, MAX_VARIANCE_THRESHOLD) / MAX_VARIANCE_THRESHOLD) * (1.0 - MIN_DENSITY);
 
-        const DENSITY_SMOOTHING = 0.05;
+        // Safety Overrides
+        if (context === 'WALKING' || context === 'TRANSPORT') {
+            targetDensity = Math.min(targetDensity, 0.5); // Force transparency ensuring visibility while moving
+        }
+
+        // Smooth transition to prevent flickering opacity
+        const DENSITY_SMOOTHING = 0.1; // Faster smoothing for responsiveness
         this.density = this.density + (targetDensity - this.density) * DENSITY_SMOOTHING;
     }
 

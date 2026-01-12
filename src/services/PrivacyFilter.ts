@@ -35,7 +35,7 @@ class EventEmitter {
 
 // Reduced from 0.20 to start protection sooner for X
 // Reduced from 0.20 to start protection sooner for X
-const BASE_THRESHOLD_X = 0.45; // ~27 degrees start (User requested 25-30)
+const BASE_THRESHOLD_X = 0.25; // ~15 degrees (Balanced for demo)
 
 // Y-axis: Users hold phone tilted back ~30-45 degrees naturally.
 // Gravity Y is not 1.0, it's less.
@@ -104,23 +104,27 @@ class PrivacyFilter extends EventEmitter {
     // ax > 0: Tilted Left. Block RIGHT side from view?
     // No, if I tilt left, I am angling the screen towards the right. So I should block the RIGHT side.
 
-    const rightOpacity = ax > thresholdX ? Math.min(1, (ax - thresholdX) * 4.0) : 0;
-    const leftOpacity = ax < -thresholdX ? Math.min(1, (-ax - thresholdX) * 4.0) : 0;
+    // Dynamic Slope Calculation
+    // Base Slope = 6.0 (Sharper than before)
+    // Sensitivity Multiplier: If sens=2.0 (Max), Slope = 12.0
+    const slope = 6.0 * (sensitivity > 0.5 ? sensitivity : 0.5);
+
+    const rightOpacity = ax > thresholdX ? Math.min(1, (ax - thresholdX) * slope) : 0;
+    const leftOpacity = ax < -thresholdX ? Math.min(1, (-ax - thresholdX) * slope) : 0;
 
     // Y-Axis
-    const bottomOpacity = ay > thresholdY ? Math.min(1, (ay - thresholdY) * 4.0) : 0;
-    const topOpacity = ay < -thresholdY ? Math.min(1, (-ay - thresholdY) * 4.0) : 0;
+    const bottomOpacity = ay > thresholdY ? Math.min(1, (ay - thresholdY) * slope) : 0;
+    const topOpacity = ay < -thresholdY ? Math.min(1, (-ay - thresholdY) * slope) : 0;
 
     state.left = leftOpacity;
     state.right = rightOpacity;
     state.top = topOpacity;
     state.bottom = bottomOpacity;
 
-    // Z-Axis (Downward Tilt - "Shoulder Surfing")
-    // If tilted down, we might want to block TOP and BOTTOM more?
-    // Or just increase overall baseline opacity.
-    const DOWNWARD_TILT_THRESHOLD = 0.5; // ~30 degrees
-    const opacityZ = az > DOWNWARD_TILT_THRESHOLD ? Math.min(1, (az - DOWNWARD_TILT_THRESHOLD) * 4.0) : 0;
+    // Z-Axis (Downward Tilt)
+    // Also scale this
+    const DOWNWARD_TILT_THRESHOLD = 0.5;
+    const opacityZ = az > DOWNWARD_TILT_THRESHOLD ? Math.min(1, (az - DOWNWARD_TILT_THRESHOLD) * slope) : 0;
 
     // Mix in Z-axis protection to all sides slightly
     if (opacityZ > 0) {
@@ -136,6 +140,9 @@ class PrivacyFilter extends EventEmitter {
   }
 
   public applyPrivacyFilter(state: PrivacyState) {
+    if (state.left > 0 || state.right > 0) {
+      // console.log('[PrivacyFilter] Emitting State:', state); 
+    }
     this.emit('privacyChange', state);
   }
 }

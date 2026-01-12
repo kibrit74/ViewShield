@@ -50,7 +50,13 @@ export function LocalizationProvider({ children }: { children: ReactNode }): Rea
 export const useLocalization = () => {
   const context = useContext(LocalizationContext);
   if (!context) {
-    throw new Error('useLocalization must be used within a LocalizationProvider');
+    // Fallback instead of crash to be safe during init/reloads
+    console.warn('useLocalization called outside provider! using fallback');
+    return {
+      language: 'en',
+      setLanguage: () => { },
+      t: (key: keyof typeof en) => translations.en[key] || translations.en[key]
+    };
   }
   return context;
 };

@@ -79,6 +79,8 @@ export default {
   start: 'Başla',
 
   // Language
+  apps: "Uygulamalar",
+  theme: "Tema",
   language: 'Dil',
   turkish: 'Türkçe',
   english: 'English',
@@ -90,4 +92,28 @@ export default {
   protectionModeFullDesc: 'Tüm ekran kararır',
   protectionModeDirectional: 'Yön Bazlı',
   protectionModeDirectionalDesc: 'Sadece eğilen taraf kararır',
+
+  // UI Labels
+  presetSelection: 'Mod Seçimi',
+  todayStats: 'Bugünkü İstatistikler',
+  blockCount: 'Engelleme',
+  activeTime: 'Aktif Süre',
+  favoriteApp: 'Favori',
+  testSimulations: 'Test Simülasyonları',
+  testSimDesc: 'Bu ekranlarda korumayı test edebilirsiniz:',
+  appsProtected: 'uygulama korunuyor',
+  protectionListTitle: 'Uygulama Listesi Yönetimi',
+  protectionListDesc: 'takip ediliyor',
+  noAppsAdded: 'Henüz uygulama eklenmedi.',
+  quickAccess: 'Hızlı Erişim',
+
+  // Secure Notification
+  secureNotificationTitle: 'Banka Onay Kodu',
+  secureNotificationMessage: 'Giriş için onay kodunuz: 123456. Lütfen kimseyle paylaşmayınız.',
+  liftToReveal: 'Kaldırınca Açılır',
+  now: 'Şimdi',
+  notificationTestBtn: 'Bildirim',
+  notificationTestTitle: 'Bildirim Test',
+  whatsappSim: 'WhatsApp',
+  bankingSim: 'Bankacılık',
 };
