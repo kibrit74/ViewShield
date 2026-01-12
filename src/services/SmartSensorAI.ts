@@ -1,13 +1,15 @@
-
+import * as Location from 'expo-location';
 import { AccelerometerData } from '../types';
+// @ts-ignore
+import FFT from 'fft.js';
 
 /**
- * SmartSensorAI - Heuristic AI for Context Detection
+ * SmartSensorAI - Advanced Context Detection (Phase 1: FFT + GPS)
  * Analyzes sensor patterns to detect user activity:
  * - Idle/Table: Phone is completely still
  * - Holding: Micro-tremors typical of human hand
- * - Walking: Rhythmic peaks in Y-axis acceleration
- * - Transport: Constant micro-vibrations with occasional G-force spikes
+ * - Walking: Rhythmic peaks (1-3Hz) + GPS Speed (1-6km/h)
+ * - Transport: High GPS Speed (>6km/h) or High Freq Vibration
  */
 
 export type UserContext = 'TABLE' | 'HOLDING' | 'WALKING' | 'TRANSPORT' | 'BED' | 'SNATCH' | 'POCKET' | 'UNKNOWN';
@@ -17,32 +19,66 @@ class SmartSensorAI {
 
     // Buffers for time-series analysis
     private accelBuffer: AccelerometerData[] = [];
-    private readonly BUFFER_SIZE = 30; // Reduced for lower latency (approx 0.6-1.0 sec)
+    private readonly BUFFER_SIZE = 64; // Increased for FFT (Power of 2)
 
     // --- GRIP ANALYSIS (Muscle Memory) ---
-    // Learns the user's natural holding tilt over time
     private baselineTilt = { x: 0, y: 0 };
-    private readonly LEARNING_RATE = 0.005; // Very slow learning to adapt to habits, not temporary shifts
+    private readonly LEARNING_RATE = 0.005;
 
     // --- AUTO-DENSITY ---
-    // Dynamic protection density (0.0 - 1.0) based on movement
     private density: number = 1.0;
 
-    // --- HYSTERESIS & STABILITY ---
-    // Confirmed Context = The state we are confident about
-    // Current Candidate = The state we are seeing right now but waiting for confirmation
+    // --- GPS & FFT STATE ---
+    private gpsSpeed: number = 0; // km/h
+    private lastGpsUpdate: number = 0;
+    private locationSubscription: Location.LocationSubscription | null = null;
+    private fftAnalyzer: any; // FFT instance
+
+    // --- HYSTERESIS ---
     private confirmedContext: UserContext = 'UNKNOWN';
     private candidateContext: UserContext = 'UNKNOWN';
     private contextConfidence = 0;
-    private readonly CONFIDENCE_THRESHOLD = 2; // Reduced for faster reaction
+    private readonly CONFIDENCE_THRESHOLD = 3;
 
-    private constructor() { }
+    private constructor() {
+        this.fftAnalyzer = new FFT(this.BUFFER_SIZE); // Initialize FFT
+    }
 
     public static getInstance(): SmartSensorAI {
         if (!SmartSensorAI.instance) {
             SmartSensorAI.instance = new SmartSensorAI();
         }
         return SmartSensorAI.instance;
+    }
+
+    public async startAI() {
+        try {
+            const { status } = await Location.requestForegroundPermissionsAsync();
+            if (status === 'granted') {
+                this.locationSubscription = await Location.watchPositionAsync(
+                    { accuracy: Location.Accuracy.Balanced, timeInterval: 5000 },
+                    (loc) => {
+                        // speed is in m/s, convert to km/h
+                        const speedKmh = (loc.coords.speed || 0) * 3.6;
+                        this.updateGPS(speedKmh >= 0 ? speedKmh : 0);
+                    }
+                );
+            }
+        } catch (e) {
+            console.log('[SmartSensorAI] GPS Start Failed:', e);
+        }
+    }
+
+    public stopAI() {
+        if (this.locationSubscription) {
+            this.locationSubscription.remove();
+            this.locationSubscription = null;
+        }
+    }
+
+    private updateGPS(speed: number) {
+        this.gpsSpeed = speed;
+        this.lastGpsUpdate = Date.now();
     }
 
     public addSample(data: AccelerometerData): UserContext {
@@ -52,151 +88,154 @@ class SmartSensorAI {
             this.accelBuffer.shift();
         }
 
-        // Only start analyzing when we have enough data
-        if (this.accelBuffer.length < 10) return 'UNKNOWN';
-
-        const rawContext = this.analyzePattern(data); // Pass current data for orientation check
-        this.updateLearning(data, this.confirmedContext);
-
-        // Security / Safety overrides: Bypass Hysteresis for SNATCH
-        if (rawContext === 'SNATCH') {
-            this.confirmedContext = 'SNATCH';
-            this.candidateContext = 'SNATCH';
-            this.contextConfidence = this.CONFIDENCE_THRESHOLD + 1;
-            return 'SNATCH';
+        // Only run expensive analysis when buffer is full
+        if (this.accelBuffer.length < this.BUFFER_SIZE) {
+            return this.confirmedContext;
         }
 
-        // Hysteresis Logic to prevent flickering states
-        if (rawContext === this.candidateContext) {
+        const currentContext = this.runAdvancedAnalysis(data); // Detect CURRENT instant state
+
+        // Hysteresis Logic to prevent flickering
+        if (currentContext === this.candidateContext) {
             this.contextConfidence++;
         } else {
-            this.candidateContext = rawContext;
+            this.candidateContext = currentContext;
             this.contextConfidence = 0;
         }
 
-        if (this.contextConfidence > this.CONFIDENCE_THRESHOLD) {
+        if (this.contextConfidence >= this.CONFIDENCE_THRESHOLD) {
             this.confirmedContext = this.candidateContext;
         }
+
+        // Apply Grip Learning if stable Holding
+        if (this.confirmedContext === 'HOLDING') {
+            this.learnGrip(data);
+        }
+
+        // Auto Density Calculation
+        this.updateDensity(this.calculateVariance());
 
         return this.confirmedContext;
     }
 
-    /**
-     * Updates the AI memory about user habits
-     */
-    private updateLearning(data: AccelerometerData, context: UserContext) {
-        // 1. Grip Analysis (Muscle Memory Learning)
-        if (context === 'HOLDING') {
-            // Adaptive Learning Rate: Faster initially, slower as it stabilizes (simplified to constant for now)
-            this.baselineTilt.x = this.baselineTilt.x * (1 - this.LEARNING_RATE) + data.x * this.LEARNING_RATE;
-            this.baselineTilt.y = this.baselineTilt.y * (1 - this.LEARNING_RATE) + data.y * this.LEARNING_RATE;
-            // console.log(`[SmartSensorAI] Learning Grip: ${this.baselineTilt.x.toFixed(3)}, ${this.baselineTilt.y.toFixed(3)}`);
-        }
+    // --- PHASE 1: FFT + GPS ANALYSIS ---
+    private runAdvancedAnalysis(currentData: AccelerometerData): UserContext {
+        // 1. Safety / Critical Events (Highest Priority)
+        const magnitude = Math.sqrt(currentData.x ** 2 + currentData.y ** 2 + currentData.z ** 2);
 
-        // 2. Auto-Density Calculation (using confirmed context for stability)
-        // Map variance (0.00 - 0.20+) to Density (1.0 - 0.4)
-        // 0.00 -> 1.0 (Full Density)
-        // 0.20 -> 0.4 (High Transparency for Safety)
+        // SNATCH: Sudden high g-force > 2.5G
+        if (magnitude > 2.5) return 'SNATCH';
 
+        // POCKET: Upside down (Y < -0.85 approx)
+        if (currentData.y < -0.9) return 'POCKET';
+
+
+        // 2. Variance & FFT Calculation
         const variance = this.calculateVariance();
-        const MIN_DENSITY = 0.3;
-        const MAX_VARIANCE_THRESHOLD = 0.15; // Point at which we reach min density
 
-        // Linear Interpolation: Density = 1.0 - (variance / MAX) * (1 - MIN)
-        let targetDensity = 1.0 - (Math.min(variance, MAX_VARIANCE_THRESHOLD) / MAX_VARIANCE_THRESHOLD) * (1.0 - MIN_DENSITY);
-
-        // Safety Overrides
-        if (context === 'WALKING' || context === 'TRANSPORT') {
-            targetDensity = Math.min(targetDensity, 0.5); // Force transparency ensuring visibility while moving
-        }
-
-        // Smooth transition to prevent flickering opacity
-        const DENSITY_SMOOTHING = 0.1; // Faster smoothing for responsiveness
-        this.density = this.density + (targetDensity - this.density) * DENSITY_SMOOTHING;
-    }
-
-    public getBaselineOffset() {
-        const MAX_OFFSET = 0.15;
-        return {
-            x: Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, this.baselineTilt.x)),
-            y: Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, this.baselineTilt.y))
-        };
-    }
-
-    public getSuggestedDensity(): number {
-        return this.density;
-    }
-
-    private analyzePattern(currentData: AccelerometerData): UserContext {
-        // 1. Calculate Variance (Energy)
-        const variance = this.calculateVariance();
-        const magnitude = Math.sqrt(currentData.x * currentData.x + currentData.y * currentData.y + currentData.z * currentData.z);
-
-        // 0. SNATCH DETECTION (Immediate Danger)
-        // High G-Force > 2.5g indicative of being snatched/dropped
-        if (magnitude > 2.5) {
-            return 'SNATCH';
-        }
-
-        // 0.5 POCKET DETECTION (Upside Down)
-        // Phone is upside down (Y < -0.85)
-        if (currentData.y < -0.85) {
-            return 'POCKET';
-        }
-
-        // 2. TABLE MODE CHECK (STRICT)
-        // Only return TABLE if verify flat within 10 degrees (~0.98 Z)
-        // User complained: "50 degrees tilt is detected as Table". 
-        // FIX: Remove fallback "return TABLE" just because variance is low.
-
-        const isStrictlyFlat = Math.abs(currentData.z) > 0.96; // ~15 deg tolerance for safety, but mostly flat. 0.98 is very strict.
-
+        // TABLE: Extremely low variance + Z-axis dominant (Flat)
         if (variance < 0.005) {
-            // It is STILL (Low Variance).
-            if (isStrictlyFlat) {
-                return 'TABLE';
+            if (Math.abs(currentData.z) > 0.95) return 'TABLE';
+            if (Math.abs(currentData.x) > 0.8) return 'BED'; // Side lying
+            return 'HOLDING'; // Still but tilted
+        }
+
+        // 3. Advanced Motion Classification (FFT + GPS)
+        const { dominantFreq, power } = this.analyzeFrequency();
+        const gpsIsValid = (Date.now() - this.lastGpsUpdate) < 15000; // GPS valid for 15s
+
+        // GPS LOGIC
+        if (gpsIsValid) {
+            if (this.gpsSpeed > 6.0) return 'TRANSPORT'; // > 6 km/h -> Transport
+
+            // Walking check via GPS + Freq
+            if (this.gpsSpeed > 1.5 && this.gpsSpeed <= 6.0) {
+                if (dominantFreq >= 1.0 && dominantFreq <= 3.5) return 'WALKING';
+                // If speed says walking but frequency is chaotic, mostly trusted GPS
+                return 'WALKING';
+            }
+            // If GPS says 0 speed but we have high variance -> Hand Fidgeting or Treadmill?
+        }
+
+        // FFT LOGIC (When GPS unavailable or static)
+        if (variance > 0.08) {
+            // Walking is typically 1.5 - 2.5 Hz with strong power
+            if (dominantFreq >= 1.0 && dominantFreq <= 3.0 && power > 0.3) {
+                return 'WALKING';
             }
 
-            // It is STILL but NOT FLAT.
-            // Check orientation for Bed Mode (Side Lying)
-            // Roll check: |X| > 0.8 (approx 53 degrees)
-            if (Math.abs(currentData.x) > 0.8) {
-                return 'BED';
+            // High freq vibration (Car engine, Bus) -> Transport
+            if (dominantFreq > 4.0 || (power < 0.3 && variance > 0.05)) {
+                return 'TRANSPORT';
             }
-
-            // It is STILL but TILTED (e.g. Propped on stand, or steady hand reading)
-            // MUST RETURN HOLDING so privacy stays active!
-            return 'HOLDING';
         }
 
-        // 3. Peak Detection for Walking (Rhythmic Motion)
-        // Simple Zero-Crossing or Peak Counting on localized data could work.
-        // For efficiency, we stick to high variance check + rhythmic consistency.
-        // Walking typically generates variance > 0.15 consistently.
-        if (variance > 0.12) {
-            // In v2, we lower threshold slightly but rely on Hysteresis to confirm WALKING.
-            return 'WALKING';
-        }
-
-        // Medium Energy (Transport or Active use)
-        if (variance > 0.04) {
-            return 'TRANSPORT';
-        }
-
-        // Low Energy but not zero (Hand Holding)
         return 'HOLDING';
+    }
+
+    private analyzeFrequency(): { dominantFreq: number, power: number } {
+        // Use Y-axis (vertical in portrait) for step detection
+        const yData = this.accelBuffer.map(d => d.y);
+
+        // Padding if needed (though buffer is fixed 64)
+        while (yData.length < this.BUFFER_SIZE) yData.push(0);
+
+        const out = this.fftAnalyzer.createComplexArray();
+        this.fftAnalyzer.realTransform(out, yData);
+        // this.fftAnalyzer.completeSpectrum(out); // Not needed for realTransform usually? Check lib.
+
+        // Calculate Power Spectrum using first N/2 bins
+        let maxPower = 0;
+        let dominantBin = 0;
+
+        for (let i = 1; i < this.BUFFER_SIZE / 2; i++) {
+            const r = out[2 * i];
+            const i_val = out[2 * i + 1];
+            const p = Math.sqrt(r * r + i_val * i_val);
+            if (p > maxPower) {
+                maxPower = p;
+                dominantBin = i;
+            }
+        }
+
+        const samplingRate = 60; // Approx
+        const dominantFreq = dominantBin * (samplingRate / this.BUFFER_SIZE);
+
+        return { dominantFreq, power: maxPower };
     }
 
     private calculateVariance(): number {
         if (this.accelBuffer.length === 0) return 0;
-
-        // Compute mean magnitude
         const magnitudes = this.accelBuffer.map(d => Math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z));
         const mean = magnitudes.reduce((a, b) => a + b, 0) / magnitudes.length;
+        return magnitudes.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / magnitudes.length;
+    }
 
-        // Compute variance
-        const variance = magnitudes.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / magnitudes.length;
-        return variance;
+    // ... Grip Learning ...
+    private learnGrip(data: AccelerometerData) {
+        // Simple exponential moving average to learn "Neutral" position
+        this.baselineTilt.x += (data.x - this.baselineTilt.x) * this.LEARNING_RATE;
+        this.baselineTilt.y += (data.y - this.baselineTilt.y) * this.LEARNING_RATE;
+    }
+
+    public getBaselineOffset() {
+        return this.baselineTilt;
+    }
+
+    public getSuggestedDensity() {
+        return this.density;
+    }
+
+    public getPrivacyDensity(): number {
+        return this.density;
+    }
+
+    // Auto-Density: Adjust opacity based on variance (More movement = higher opacity needed)
+    private updateDensity(variance: number) {
+        // Target: 0.0 variance -> 0.8 density
+        //         0.2 variance -> 1.0 density
+        const target = Math.min(1.0, 0.8 + (variance * 2));
+        this.density += (target - this.density) * 0.1; // Smooth transition
     }
 }
 

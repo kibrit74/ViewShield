@@ -37,19 +37,23 @@ class AppMonitorModule : Module() {
 
       val usageStatsManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
       val time = System.currentTimeMillis()
-      val stats = usageStatsManager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, time - 1000 * 60, time)
-
-      if (stats != null && !stats.isEmpty()) {
-         // Sort manually or use simple comparison to avoid extension issues
-         var recentApp = stats.get(0)
-         for (stat in stats) {
-             if (stat.lastTimeUsed > recentApp.lastTimeUsed) {
-                 recentApp = stat
-             }
-         }
-         return@Function recentApp.packageName
+      // Use queryEvents for more accuracy on Android 10+
+      val events = usageStatsManager.queryEvents(time - 1000 * 60, time)
+      var recentEvent: android.app.usage.UsageEvents.Event? = null
+      
+      if (events != null) {
+          while (events.hasNextEvent()) {
+              val event = android.app.usage.UsageEvents.Event()
+              events.getNextEvent(event)
+              if (event.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                  if (recentEvent == null || event.timeStamp > recentEvent.timeStamp) {
+                      recentEvent = event
+                  }
+              }
+          }
       }
-      return@Function null
+
+      return@Function recentEvent?.packageName
     }
 
     Function("hasPermission") {

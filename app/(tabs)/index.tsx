@@ -33,6 +33,8 @@ export default function HomeScreen() {
     if (Platform.OS === 'android') {
       const checkPerms = async () => {
         const hasOverlayPermission = await OverlayModule.checkPermission();
+        const hasUsagePermission = ViewShieldEngine.hasUsagePermission();
+
         if (!hasOverlayPermission) {
           Alert.alert(
             "⚠️ Kritik İzin Eksik",
@@ -40,6 +42,15 @@ export default function HomeScreen() {
             [
               { text: "Daha Sonra", style: 'cancel' },
               { text: "Ayarları Aç (Zorunlu)", onPress: () => OverlayModule.requestPermission() }
+            ]
+          );
+        } else if (!hasUsagePermission) {
+          Alert.alert(
+            "⚠️ Erişim İzni Gerekli",
+            "Hangi uygulamanın açık olduğunu anlamamız ve korumayı devreye sokmamız için 'Kullanım Verilerine Erişim' izni gereklidir.\n\nLütfen listeden ViewShield'ı bulup izni verin.",
+            [
+              { text: "Daha Sonra", style: 'cancel' },
+              { text: "Ayarları Aç", onPress: () => ViewShieldEngine.requestUsagePermission() }
             ]
           );
         }

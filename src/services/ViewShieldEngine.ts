@@ -49,6 +49,15 @@ class ViewShieldEngine {
   private scheduleCheckInterval: NodeJS.Timeout | null = null;
   private activeScheduleId: string | null = null;
 
+  // Public permission wrappers
+  public hasUsagePermission(): boolean {
+    return AppDetection.hasPermission();
+  }
+
+  public requestUsagePermission() {
+    AppDetection.requestPermission();
+  }
+
   // Auto-Pause State
   private isLandscape = false;
   private landscapeDebounceTime = 0;
@@ -397,6 +406,7 @@ class ViewShieldEngine {
     console.log('[ViewShieldEngine] STARTING ENGINE...');
     this.isRunning = true;
     SensorManager.start();
+    SmartSensorAI.startAI(); // Phase 1: Initialize GPS/FFT
     this.activatePrivacyFilter();
 
     // Battery optimization: REMOVED for System Overlay support.
@@ -453,6 +463,7 @@ class ViewShieldEngine {
     // Stop sensor services
     SensorManager.stop();
     AppDetection.stop();
+    SmartSensorAI.stopAI();
 
     // Clear ALL sensor listeners
     Accelerometer.removeAllListeners();
