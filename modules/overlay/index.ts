@@ -6,6 +6,7 @@ export interface OverlayInterface {
     checkPermission(): Promise<boolean>;
     requestPermission(): void;
     updateOverlay(opacity: number, pattern: string, color: string): void;
+    updateDebug(enabled: boolean, text: string): void;
     hideOverlay(): void;
 }
 
@@ -22,6 +23,11 @@ const OverlayModule: OverlayInterface = {
     updateOverlay: (opacity, pattern, color) => {
         if (Platform.OS === 'android') {
             ViewShieldOverlay?.updateOverlay(opacity, pattern, color);
+        }
+    },
+    updateDebug: (enabled, text) => {
+        if (Platform.OS === 'android') {
+            ViewShieldOverlay?.updateDebug(enabled, text);
         }
     },
     hideOverlay: () => {

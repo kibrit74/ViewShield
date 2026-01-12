@@ -23,6 +23,8 @@ class OverlayService : Service() {
     private var windowManager: WindowManager? = null
     private var overlayView: FrameLayout? = null
     private var patternView: PatternView? = null
+    private var debugMode = false
+    private var debugText = ""
 
     override fun onBind(intent: Intent): IBinder? {
         return null
@@ -61,6 +63,16 @@ class OverlayService : Service() {
                 val color = intent.getStringExtra("color") ?: "#000000"
                 showOverlay(opacity, pattern, color)
             }
+            "UPDATE_DEBUG" -> {
+                debugMode = intent.getBooleanExtra("enabled", false)
+                debugText = intent.getStringExtra("text") ?: ""
+                patternView?.updateDebug(debugMode, debugText)
+                if (debugMode && overlayView == null) {
+                    // Force show overlay container if debug is on but overlay is hidden (0 opacity)
+                    // We call showOverlay with 0 opacity so it creates the view but keeps pattern invisible
+                    showOverlay(0.001, "lines", "#000000") 
+                }
+            }
             "HIDE_OVERLAY" -> {
                 hideOverlay()
             }
@@ -70,7 +82,7 @@ class OverlayService : Service() {
     }
 
     private fun showOverlay(opacity: Double, patternType: String, colorHex: String) {
-        if (opacity <= 0.05) {
+        if (opacity <= 0.05 && !debugMode) {
             hideOverlay()
             return
         }
@@ -134,9 +146,25 @@ class OverlayService : Service() {
     // Custom View to draw patterns
     inner class PatternView(context: Context) : View(context) {
         private val paint = Paint()
+        private val textPaint = Paint()
         private var patternType = "lines"
         private var opacity = 0f
         private var color = Color.BLACK
+        private var isDebug = false
+        private var debugInfo = ""
+
+        init {
+            textPaint.color = Color.RED
+            textPaint.textSize = 40f
+            textPaint.style = Paint.Style.FILL
+            textPaint.setShadowLayer(5f, 0f, 0f, Color.WHITE)
+        }
+
+        fun updateDebug(enabled: Boolean, text: String) {
+            this.isDebug = enabled
+            this.debugInfo = text
+            invalidate()
+        }
 
         fun updateProperties(op: Float, type: String, col: String) {
             this.opacity = op
@@ -182,6 +210,16 @@ class OverlayService : Service() {
                 paint.style = Paint.Style.FILL
                 canvas.drawRect(0f, 0f, w, h, paint)
             }
+
+            if (isDebug) {
+                val lines = debugInfo.split("\n")
+                var receiveY = 100f
+                for (line in lines) {
+                    canvas.drawText(line, 50f, receiveY, textPaint)
+                    receiveY += 50f
+                }
+            }
+        }
         }
     }
 }

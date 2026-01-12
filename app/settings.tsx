@@ -25,6 +25,7 @@ export default function SettingsScreen() {
   const [wifiSafeMode, setWifiSafeMode] = useState(ViewShieldEngine.getWifiSafeMode());
   const [screenCaptureProtection, setScreenCaptureProtection] = useState(false); // Initial default, loaded async
   const [usagePermission, setUsagePermission] = useState(false);
+  const [debugMode, setDebugMode] = useState(false);
   const router = useRouter();
   const { t, language, setLanguage } = useLocalization();
   const { themeMode, setThemeMode, colors } = useTheme();
@@ -130,6 +131,11 @@ export default function SettingsScreen() {
     setScreenCaptureProtection(value);
     ViewShieldEngine.setScreenCaptureProtection(value);
     await AsyncStorage.setItem('viewShield_screenCapture', value ? 'true' : 'false');
+  };
+
+  const handleDebugToggle = async (value: boolean) => {
+    setDebugMode(value);
+    ViewShieldEngine.setDebugMode(value);
   };
 
 
@@ -487,6 +493,45 @@ export default function SettingsScreen() {
               trackColor={{ false: "#767577", true: "#4ADE80" }}
               thumbColor={"#f4f3f4"}
             />
+          </View>
+        </View>
+
+        {/* Developer Options */}
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: '#FF9500', borderWidth: 1 }]}>
+          <ThemedText type="subtitle">👨‍💻 Geliştirici Modu</ThemedText>
+          <ThemedText style={styles.description}>
+            Uygulama durumunu ve sensör verilerini ekranda görün.
+          </ThemedText>
+
+          <View style={styles.settingRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.text }}>Debug Overlay</Text>
+              <Text style={{ fontSize: 13, color: colors.textSecondary }}>Hata ayıklama penceresini göster</Text>
+            </View>
+            <Switch
+              value={debugMode}
+              onValueChange={handleDebugToggle}
+              trackColor={{ false: "#767577", true: "#FF9500" }}
+              thumbColor={"#f4f3f4"}
+            />
+          </View>
+
+          <View style={{ marginTop: 15, gap: 10 }}>
+            <TouchableOpacity
+              style={{ backgroundColor: '#007AFF', padding: 12, borderRadius: 8, alignItems: 'center' }}
+              onPress={() => AppDetection.requestPermission()}
+            >
+              <Text style={{ color: 'white', fontWeight: 'bold' }}>Kullanım İznini Düzelt</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={{ backgroundColor: '#34C759', padding: 12, borderRadius: 8, alignItems: 'center' }}
+              onPress={() => {
+                import('../../modules/overlay').then(m => m.default.requestPermission());
+              }}
+            >
+              <Text style={{ color: 'white', fontWeight: 'bold' }}>Overlay İznini Düzelt</Text>
+            </TouchableOpacity>
           </View>
         </View>
 

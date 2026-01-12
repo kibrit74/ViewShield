@@ -103,7 +103,13 @@ class ViewShieldEngine {
 
   // Overlay Throttling
   private lastOverlayUpdate = 0;
+  // Overlay Throttling
+  private lastOverlayUpdate = 0;
   private constantUpdateInterval: NodeJS.Timeout | null = null;
+  private debugInterval: NodeJS.Timeout | null = null;
+  private isDebugMode = false;
+  private currentDetectedPackage = "Unknown";
+
 
 
   private constructor() {
@@ -443,6 +449,7 @@ class ViewShieldEngine {
     // Listen to App Detection
     AppDetection.on('appChange', (packageName: string) => {
       const isProtected = AppDetection.isProtected(packageName);
+      this.currentDetectedPackage = packageName;
       console.log(`[ViewShieldEngine] App Changed: ${packageName}, Protected: ${isProtected}`);
 
       if (!isProtected) {
@@ -462,6 +469,47 @@ class ViewShieldEngine {
     });
 
     this.startHeartbeat();
+
+    // Start Debug Loop if needed
+    if (this.isDebugMode) {
+      this.startDebugLoop();
+    }
+  }
+
+  public setDebugMode(enabled: boolean) {
+    this.isDebugMode = enabled;
+    if (enabled) {
+      this.startDebugLoop();
+    } else {
+      if (this.debugInterval) clearInterval(this.debugInterval);
+      // Clear debug overlay
+      if (OverlayModule && Platform.OS === 'android') {
+        OverlayModule.updateDebug(false, "");
+      }
+    }
+  }
+
+  private startDebugLoop() {
+    if (this.debugInterval) clearInterval(this.debugInterval);
+    this.debugInterval = setInterval(async () => {
+      if (!this.isDebugMode) return;
+
+      const hasOverlayPerm = await OverlayModule.checkPermission();
+      const hasUsagePerm = AppDetection.hasPermission();
+      const isProtected = AppDetection.isProtected(this.currentDetectedPackage);
+
+      const debugText = `DEBUG MODE ACTIVE\n` +
+        `Pkg: ${this.currentDetectedPackage}\n` +
+        `Protected: ${isProtected}\n` +
+        `Overlay Perm: ${hasOverlayPerm ? 'YES' : 'NO'}\n` +
+        `Usage Perm: ${hasUsagePerm ? 'YES' : 'NO'}\n` +
+        `Angle: ${this.lastShakeTime} (timestamp)\n` + // Placeholder, real angle is local
+        `Mode: ${this.protectionMode}`;
+
+      if (OverlayModule && Platform.OS === 'android') {
+        OverlayModule.updateDebug(true, debugText);
+      }
+    }, 1000);
   }
 
   private async startHeartbeat() {

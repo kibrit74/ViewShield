@@ -38,7 +38,8 @@ class AppMonitorModule : Module() {
       val usageStatsManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
       val time = System.currentTimeMillis()
       // Use queryEvents for more accuracy on Android 10+
-      val events = usageStatsManager.queryEvents(time - 1000 * 60, time)
+      // Look back 5 minutes (300000ms) to ensure we find the active app even if opened a while ago
+      val events = usageStatsManager.queryEvents(time - 300000, time)
       var recentEvent: android.app.usage.UsageEvents.Event? = null
       
       if (events != null) {
