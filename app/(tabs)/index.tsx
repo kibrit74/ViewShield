@@ -28,6 +28,37 @@ export default function HomeScreen() {
   const { colors } = useTheme();
   const router = useRouter();
 
+  useEffect(() => {
+    if (Platform.OS === 'android') {
+      const checkPerms = async () => {
+        const hasOverlayPermission = await OverlayModule.checkPermission();
+        if (!hasOverlayPermission) {
+          Alert.alert(
+            "⚠️ Kritik İzin Eksik",
+            "ViewShield'ın WhatsApp, Instagram gibi uygulamaların üzerinde çalışabilmesi için 'Diğer Uygulamaların Üzerinde Göster' izni ŞARTTIR.\n\nLütfen şimdi 'Ayarları Aç' diyerek ViewShield'ı bulup bu izni verin.",
+            [
+              { text: "Daha Sonra", style: 'cancel' },
+              { text: "Ayarları Aç (Zorunlu)", onPress: () => OverlayModule.requestPermission() }
+            ]
+          );
+        }
+      };
+
+      checkPerms();
+
+      // Re-check when app comes to foreground
+      const subscription = AppState.addEventListener('change', nextAppState => {
+        if (nextAppState === 'active') {
+          checkPerms();
+        }
+      });
+
+      return () => {
+        subscription.remove();
+      };
+    }
+  }, []);
+
   const handleFaceDetected = (hasFace: boolean) => {
     // Directly update engine state
     ViewShieldEngine.setHasFace(hasFace);
