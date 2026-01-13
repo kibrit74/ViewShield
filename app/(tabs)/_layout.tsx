@@ -1,34 +1,52 @@
-
 import { Tabs } from 'expo-router';
 import React from 'react';
-import { View } from 'react-native';
+import { Platform } from 'react-native';
 
 import { HapticTab } from '../../components/haptic-tab';
 import { IconSymbol } from '../../components/ui/icon-symbol';
+import TabBarBackground from '../../components/ui/TabBarBackground';
 import { Colors } from '../../constants/theme';
 import { useColorScheme } from '../../hooks/use-color-scheme';
 
 export default function TabLayout() {
   const colorScheme = useColorScheme();
-  const safeColorScheme = colorScheme === 'dark' ? 'dark' : 'light';
 
   return (
-    <View style={{ flex: 1 }}>
-      <Tabs
-        screenOptions={{
-          tabBarActiveTintColor: Colors[safeColorScheme].tint,
-          headerShown: false,
-          tabBarButton: HapticTab,
-          tabBarStyle: { display: 'none' }, // Hide tab bar since we only have one tab
-        }}>
-        <Tabs.Screen
-          name="index"
-          options={{
-            title: 'Anasayfa',
-            tabBarIcon: ({ color }) => <IconSymbol size={28} name="house.fill" color={color} />,
-          }}
-        />
-      </Tabs>
-    </View>
+    <Tabs
+      screenOptions={{
+        tabBarActiveTintColor: Colors[colorScheme ?? 'light'].tint,
+        headerShown: false,
+        tabBarButton: HapticTab,
+        tabBarBackground: TabBarBackground,
+        tabBarStyle: Platform.select({
+          ios: {
+            // Use a transparent background on iOS to show the blur effect
+            position: 'absolute',
+          },
+          default: {},
+        }),
+      }}>
+      <Tabs.Screen
+        name="index"
+        options={{
+          title: 'Home',
+          tabBarIcon: ({ color }) => <IconSymbol size={28} name="house.fill" color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="protection"
+        options={{
+          title: 'Protection',
+          tabBarIcon: ({ color }) => <IconSymbol size={28} name="shield.fill" color={color} />, // SF Symbol name
+        }}
+      />
+      <Tabs.Screen
+        name="settings"
+        options={{
+          title: 'Settings',
+          tabBarIcon: ({ color }) => <IconSymbol size={28} name="gear" color={color} />,
+        }}
+      />
+    </Tabs>
   );
 }

@@ -1,17 +1,16 @@
 package expo.modules.appmonitor
 
 import android.app.AppOpsManager
-import android.app.usage.UsageStats
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.os.Process
-import java.util.Collections
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class AppMonitorModule : Module() {
+  
   private fun hasUsageStatsPermission(context: Context): Boolean {
       val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
       val mode = appOps.checkOpNoThrow(
@@ -37,24 +36,23 @@ class AppMonitorModule : Module() {
 
       val usageStatsManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
       val time = System.currentTimeMillis()
-      // Use queryEvents for more accuracy on Android 10+
-      // Look back 5 minutes (300000ms) to ensure we find the active app even if opened a while ago
-      val events = usageStatsManager.queryEvents(time - 300000, time)
-      var recentEvent: android.app.usage.UsageEvents.Event? = null
       
-      if (events != null) {
-          while (events.hasNextEvent()) {
-              val event = android.app.usage.UsageEvents.Event()
-              events.getNextEvent(event)
-              if (event.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND) {
-                  if (recentEvent == null || event.timeStamp > recentEvent.timeStamp) {
-                      recentEvent = event
-                  }
+      // OPTIMIZATION: Use queryUsageStats instead of queryEvents.
+      // This is much lighter on the system battery.
+      // We look back 10 minutes to be safe, but we only pick the one with the latest usage time.
+      val stats = usageStatsManager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, time - 1000 * 600, time)
+      
+      if (stats != null && stats.isNotEmpty()) {
+          var lastRunApp: android.app.usage.UsageStats? = null
+          for (usageStats in stats) {
+              if (lastRunApp == null || usageStats.lastTimeUsed > lastRunApp.lastTimeUsed) {
+                  lastRunApp = usageStats
               }
           }
+          return@Function lastRunApp?.packageName
       }
 
-      return@Function recentEvent?.packageName
+      return@Function null
     }
 
     Function("hasPermission") {

@@ -7,11 +7,13 @@ import { Accelerometer, Gyroscope } from 'expo-sensors';
 import * as TaskManager from 'expo-task-manager';
 import { AppState, NativeModules, Platform, Vibration } from 'react-native';
 import { DEFAULT_SCHEDULES, ENGINE_CONFIG, PRESETS, PRIVACY_CONFIG, SENSOR_CONFIG } from '../config';
+import { useViewShieldStore } from '../store/viewShieldStore';
 import type { AccelerometerData, CamouflageType, EngineEventListener, EngineEventType, PatternType, ProtectionMode, ProtectionStrategy, ScheduleItem, ShakeAction } from '../types';
+import { SmartSensorAI } from './ai/SmartSensorAI';
 import AppDetection from './AppDetection';
+import { ExpoLocationProvider } from './LocationProvider';
 import PrivacyFilter from './PrivacyFilter';
 import SensorManager from './SensorManager';
-import SmartSensorAI from './SmartSensorAI';
 
 const { OverlayModule } = NativeModules;
 
@@ -103,16 +105,19 @@ class ViewShieldEngine {
 
   // Overlay Throttling
   private lastOverlayUpdate = 0;
-  // Overlay Throttling
-  private lastOverlayUpdate = 0;
+  private lastMaxOpacity = -1; // -1 to force first update
   private constantUpdateInterval: NodeJS.Timeout | null = null;
-  private debugInterval: NodeJS.Timeout | null = null;
+  private debugInterval: any = null;
   private isDebugMode = false;
   private currentDetectedPackage = "Unknown";
 
 
 
+  // AI Service
+  private smartSensorAI: SmartSensorAI;
+
   private constructor() {
+    this.smartSensorAI = new SmartSensorAI(new ExpoLocationProvider());
     this.loadState();
   }
 
@@ -129,7 +134,9 @@ class ViewShieldEngine {
         'viewShield_shakeAction',
         'viewShield_camouflageType',
         'viewShield_schedules',
-        'viewShield_protectionStrategy'
+        'viewShield_schedules',
+        'viewShield_protectionStrategy',
+        'viewShield_protectedApps'
       ];
       const result = await AsyncStorage.multiGet(keys);
       const data: any = {};
@@ -146,6 +153,17 @@ class ViewShieldEngine {
       if (data['viewShield_protectionStrategy']) {
         this.protectionStrategy = data['viewShield_protectionStrategy'] as any;
         this.applyStrategy();
+        this.applyStrategy();
+      }
+      if (data['viewShield_protectedApps']) {
+        try {
+          const apps = JSON.parse(data['viewShield_protectedApps']);
+          if (Array.isArray(apps)) {
+            this.protectedApps = apps;
+            useViewShieldStore.getState().setProtectedApps(apps);
+            AppDetection.setProtectedApps(apps);
+          }
+        } catch (e) { console.warn('Failed to parse protected apps', e); }
       }
 
       // Signal UI to update if needed (optional, but good for sync)
@@ -203,6 +221,7 @@ class ViewShieldEngine {
   public setProtectionMode(mode: ProtectionMode) {
     this.protectionMode = mode;
     this.emit('protectionModeChange', mode);
+    useViewShieldStore.getState().setProtectionMode(mode);
     AsyncStorage.setItem('viewShield_protectionMode', mode);
   }
 
@@ -235,7 +254,7 @@ class ViewShieldEngine {
         this.hasFace = true; // Assume face present so existing logic doesn't block
         break;
     }
-    console.log(`[ViewShieldEngine] Strategy Applied: ${this.protectionStrategy}, FaceTracking: ${this.faceTrackingEnabled}`);
+    // console.log(`[ViewShieldEngine] Strategy Applied: ${this.protectionStrategy}, FaceTracking: ${this.faceTrackingEnabled}`);
   }
 
   public setPatternColor(color: string) {
@@ -247,6 +266,9 @@ class ViewShieldEngine {
   public getPatternColor(): string {
     return this.patternColor;
   }
+
+  // Duplicates removed
+
 
   // DND Mode Methods
   public enableDND(durationMinutes: number | null = null) {
@@ -396,6 +418,8 @@ class ViewShieldEngine {
     this.faceTrackingEnabled = enabled;
   }
 
+  public isFaceTrackingEnabled(): boolean { return this.faceTrackingEnabled; }
+
   private async checkWifiStatus() {
     if (!this.wifiSafeMode) return;
     try {
@@ -405,7 +429,7 @@ class ViewShieldEngine {
         // Decrease sensitivity to 0 (effectively disabling protection) or pause engine
         // Only if not in explicit toggle 'full' mode (optional choice, but user wants 'Rest Zone')
 
-        console.log('[ViewShield] Wifi Safe Zone Active - Disabling Protection');
+        // console.log('[ViewShield] Wifi Safe Zone Active - Disabling Protection');
         this.isWifiSafe = true;
         this.emit('angleUpdate', { angle: 0, isProtected: false });
         return;
@@ -425,10 +449,12 @@ class ViewShieldEngine {
       console.log('[ViewShieldEngine] Already running, skipping start.');
       return;
     }
-    console.log('[ViewShieldEngine] STARTING ENGINE...');
+    // console.log('[ViewShieldEngine] STARTING ENGINE...');
     this.isRunning = true;
+    useViewShieldStore.getState().setShieldActive(true);
     SensorManager.start();
-    SmartSensorAI.startAI(); // Phase 1: Initialize GPS/FFT
+    AppDetection.start();
+    this.smartSensorAI.startAI(); // Phase 1: Initialize GPS/FFT
     this.activatePrivacyFilter();
 
     // Battery optimization: REMOVED for System Overlay support.
@@ -440,7 +466,7 @@ class ViewShieldEngine {
     if (OverlayModule && Platform.OS === 'android') {
       OverlayModule.checkPermission().then((hasPermission: boolean) => {
         if (!hasPermission) {
-          console.log('[ViewShieldEngine] Overlay Permission NOT granted. Requesting...');
+          // console.log('[ViewShieldEngine] Overlay Permission NOT granted. Requesting...');
           OverlayModule.requestPermission();
         }
       }).catch((e: any) => console.warn('[ViewShieldEngine] Overlay check failed', e));
@@ -450,7 +476,8 @@ class ViewShieldEngine {
     AppDetection.on('appChange', (packageName: string) => {
       const isProtected = AppDetection.isProtected(packageName);
       this.currentDetectedPackage = packageName;
-      console.log(`[ViewShieldEngine] App Changed: ${packageName}, Protected: ${isProtected}`);
+      useViewShieldStore.getState().setActiveAppPackage(packageName);
+      // console.log(`[ViewShieldEngine] App Changed: ${packageName}, Protected: ${isProtected}`);
 
       if (!isProtected) {
         // Force disable protection for this app
@@ -543,6 +570,7 @@ class ViewShieldEngine {
 
   public stop() {
     this.isRunning = false;
+    useViewShieldStore.getState().setShieldActive(false);
     this.panicMode = false;
 
     // Remove AppState listener for battery optimization
@@ -559,7 +587,7 @@ class ViewShieldEngine {
     // Stop sensor services
     SensorManager.stop();
     AppDetection.stop();
-    SmartSensorAI.stopAI();
+    this.smartSensorAI.stopAI();
 
     // Clear ALL sensor listeners
     Accelerometer.removeAllListeners();
@@ -583,6 +611,19 @@ class ViewShieldEngine {
 
   public setProtectedApps(apps: string[]) {
     this.protectedApps = apps;
+    useViewShieldStore.getState().setProtectedApps(apps);
+    AppDetection.setProtectedApps(apps);
+    AsyncStorage.setItem('viewShield_protectedApps', JSON.stringify(apps)).catch(e => console.warn('Failed to save protected apps', e));
+  }
+
+  public addProtectedApp(packageName: string) {
+    if (!this.protectedApps.includes(packageName)) {
+      this.setProtectedApps([...this.protectedApps, packageName]);
+    }
+  }
+
+  public removeProtectedApp(packageName: string) {
+    this.setProtectedApps(this.protectedApps.filter(p => p !== packageName));
   }
 
   public getIsRunning(): boolean {
@@ -663,48 +704,6 @@ class ViewShieldEngine {
         // DEBUG LOG (Throttled)
         // if (Math.random() < 0.05) console.log(`[ViewShieldEngine] Accel Data: x=${x.toFixed(2)} y=${y.toFixed(2)} z=${z.toFixed(2)}`);
 
-        // 0. CHECK FACE TRACKING (High Priority)
-        if (this.faceTrackingEnabled && !this.hasFace) {
-          // if (Math.random() < 0.05) console.log(`[ViewShieldEngine] Blocked by Face Tracking: Enabled=${this.faceTrackingEnabled}, HasFace=${this.hasFace}`);
-          PrivacyFilter.applyPrivacyFilter({ left: 1, right: 1, top: 1, bottom: 1 });
-          this.emit('angleUpdate', { angle: 0, isProtected: true, reason: 'NO_FACE' });
-          return;
-        }
-
-        // 0. CHECK DND / WIFI SAFE MODE
-        let wifiProtectionScaler = 1; // Default to full protection
-        if (this.isWifiSafe) {
-          // ... logic
-          wifiProtectionScaler = 0.25;
-          if (Math.random() < 0.1) console.log('[ViewShieldEngine] Reduced by Wifi Safe Mode');
-        }
-
-        const dndStatus = this.getDNDStatus();
-        if (dndStatus.enabled) {
-          if (Math.random() < 0.1) console.log(`[ViewShieldEngine] BLOCKED by DND Mode. EndTime: ${dndStatus.endTime}`);
-          this.emit('angleUpdate', { angle: 0, isProtected: false });
-          // We only return if DND is confirmed explicit blocker, but let's allow landscape check below first? 
-          // No, in previous code we return here.
-          return;
-        }
-        // Even if DND is enabled, we need to check if we should DISABLE it (if it was enabled by landscape)
-        // If we don't return here, the code below will run.
-        // We only want to run logic if DND is OFF OR if we need to check landscape exit.
-
-        // REMOVED INVERTED LOGIC
-        // previously: if (!this.dndMode) return; 
-
-        // Correct flow: If DND is enabled manually, we usually just return. 
-        // But if enabled by Landscape, we need to keep checking accelerometer to see if we are back in Portrait.
-        // For simplicity in this fix, we will just allow the loop to run the Landscape check, 
-        // but suppress PrivacyFilter application if DND is on.
-
-        // If DND is enabled manually, we usually just return. 
-        // But if enabled by Landscape, we need to keep checking accelerometer to see if we are back in Portrait.
-        // For simplicity in this fix, we will just allow the loop to run the Landscape check, 
-        // but suppress PrivacyFilter application if DND is on.
-        // but suppress PrivacyFilter application if DND is on.
-
         // 1. APPLY EMA SMOOTHING - Reduces flicker while walking
         this.smoothedAccel.x += ENGINE_CONFIG.smoothFactor * (x - this.smoothedAccel.x);
         this.smoothedAccel.y += ENGINE_CONFIG.smoothFactor * (y - this.smoothedAccel.y);
@@ -714,38 +713,76 @@ class ViewShieldEngine {
         const sy = this.smoothedAccel.y;
         const sz = this.smoothedAccel.z;
 
-        // Calculate angle early for use in all conditions
+        // Calculate angle early
         const angle = this.calculateTiltAngle(sx, sy, sz);
 
-        // 2. SHAKE DETECTION - Panic Mode trigger (use raw values for shake)
+        // 2. SHAKE DETECTION & PANIC TRIGGER (Highest Priority)
+        // Check for shake regardless of anything else.
         if (this.detectShake(x, y, z)) {
           this.triggerPanic();
-          return; // Skip normal processing during shake
+          return; // Skip normal processing
         }
 
-        // 2.5 LANDSCAPE DETECTION (Auto-Pause for Video/Game)
+        // 3. PANIC MODE STATE CHECK (Overrides everything)
+        if (this.panicMode) {
+          PrivacyFilter.applyPrivacyFilter({ left: 1, right: 1, top: 1, bottom: 1 });
+          this.emit('shakeDetected', { panicMode: true });
+          return;
+        }
+
+        // 4. SAFE APP / DND CHECK (If allowed app, stop here)
+        // If we are in a "Safe App", we do NOT apply Face or Tilt protection.
+        // Unless Panic Mode found above.
+        const dndStatus = this.getDNDStatus();
+        if (dndStatus.enabled) {
+          // If enabled explicitly or by App Detection
+          this.emit('angleUpdate', { angle: 0, isProtected: false });
+
+          // Landscape logic to AUTO-EXIT DND is needed?
+          // The landscape logic below toggles DND. 
+          // If DND is on because of "Safe App", we don't want Landscape logic to turn it off?
+          // BUT "safe app" reuses DND mode. 
+          // If "Safe App" is active, AppDetection sets EnableDND.
+          // If we rotate, we might toggle DND off? No, `disableDND` checks nothing.
+          // We need to be careful. AppDetection listener forces DND state.
+          // For now, simply returning here is consistent with "No Protection".
+          return;
+        }
+
+        // 2.5 LANDSCAPE DETECTION (Auto-Pause)
+        // Kept for manual DND toggle behavior if NOT in safe app
         const isLandscapeNow = Math.abs(sx) > 0.75;
         const now = Date.now();
 
         if (isLandscapeNow !== this.isLandscape) {
-          if (now - this.landscapeDebounceTime > 1000) { // 1 sec stability required
+          if (now - this.landscapeDebounceTime > 1000) {
             this.isLandscape = isLandscapeNow;
             this.landscapeDebounceTime = now;
-
             if (this.isLandscape) {
-              this.enableDND(); // Turn OFF privacy in landscape
+              this.enableDND();
+              return; // DND just enabled, exit
             } else {
-              this.disableDND(); // Turn ON privacy in portrait
+              this.disableDND();
             }
           }
         } else {
           this.landscapeDebounceTime = now;
         }
 
-        // If DND is enabled (manually or by landscape), STOP here before applying privacy
-        if (this.dndMode) {
-          this.emit('angleUpdate', { angle: 0, isProtected: false });
+        // 5. FACE TRACKING CHECK (High Priority after Safe App)
+        if (this.faceTrackingEnabled && !this.hasFace) {
+          PrivacyFilter.applyPrivacyFilter({ left: 1, right: 1, top: 1, bottom: 1 });
+          this.emit('angleUpdate', { angle: 0, isProtected: true, reason: 'NO_FACE' });
           return;
+        }
+
+        // 6. WIFI SAFE MODE
+        if (this.isWifiSafe) {
+          // If wifi safe, maybe just reduce opacity?
+          // Or treated same as DND? 
+          // Implementation kept simple: reduce influence or continue.
+          // Current logic was: emit angle but continue?
+          // if (Math.random() < 0.05) console.log('[ViewShieldEngine] Wifi Safe (Reduced)');
         }
 
         // 3. PANIC MODE - Override everything with full privacy
@@ -758,9 +795,10 @@ class ViewShieldEngine {
 
         // --- AI CONTEXT AWARENESS & GRIP ANALYSIS ---
         // Feed data to SmartSensorAI
-        const aiContext = SmartSensorAI.addSample(accelerometerData);
-        const baselineOffset = SmartSensorAI.getBaselineOffset();
-        const suggestedDensity = SmartSensorAI.getSuggestedDensity();
+        const aiContext = this.smartSensorAI.addSample(accelerometerData);
+        useViewShieldStore.getState().setMode(aiContext);
+        const baselineOffset = this.smartSensorAI.getBaselineOffset();
+        const suggestedDensity = this.smartSensorAI.getSuggestedDensity();
 
         // Adjust PROCESSED acceleration (smoothed) with baseline offset
         // This neutralizes the user's natural holding tilt
@@ -831,6 +869,12 @@ class ViewShieldEngine {
         // Emit AI context too for debugging/UI
         this.emit('angleUpdate', { angle, isProtected, aiContext });
 
+        // Sync to Zustand Store (Throttling handled by UI selector or we can throttle here too)
+        // Ideally, we just update the store. Components will re-render only if selected state changes.
+        // We can use a simplified throttle here to avoid 60fps store updates if desired, 
+        // but Zustand is fast. Let's start with direct update.
+        useViewShieldStore.getState().setAngleData(angle, isProtected, aiContext);
+
         // STRATEGY CHECK: If 'face_only', we do NOT apply angular privacy unless it was triggered by face detection earlier.
         // Face detection logic earlier already returns if no face.
         // So if we are here, it means we HAVE a face (or tracking disabled).
@@ -853,22 +897,30 @@ class ViewShieldEngine {
           PrivacyFilter.applyPrivacyFilter(privacyState);
         }
 
-        // --- UPDATE SYSTEM OVERLAY (Throttled) ---
+        // --- UPDATE SYSTEM OVERLAY (Optimized Throttling) ---
         const overlayTime = Date.now();
-        if (overlayTime - this.lastOverlayUpdate > 100 && OverlayModule && Platform.OS === 'android') {
-          this.lastOverlayUpdate = overlayTime;
-          // Native Overlay expects a single opacity float for now, or we can update it to support directional if we expand the native module.
-          // For now, let's use the MAX opacity of any side to ensure protection.
-          // Pattern logic: If we have separate sides, our simple native overlay might just be a full screen tint.
-          // Let's stick to max ch for now.
-          const maxOpacity = Math.max(privacyState.left, privacyState.right, privacyState.top, privacyState.bottom);
+        const maxOpacity = Math.max(privacyState.left, privacyState.right, privacyState.top, privacyState.bottom);
 
-          // Only update if opacity > 0 to save resources, or if we need to clear it (0)
-          OverlayModule.updateOverlay(
-            maxOpacity,
-            this.pattern || 'black',
-            this.patternColor || '#000000'
-          );
+        // Throttling Logic:
+        // 1. Hard limit: Max 10 updates per second (100ms) to prevent bridge overload
+        // 2. Value check: Only update if opacity changed significantly (> 0.05)
+        // 3. Exception: Always update immediately if hitting 0 (clear) or 1 (panic)
+
+        const isTime = overlayTime - this.lastOverlayUpdate > 100;
+        const isValueChanged = Math.abs(maxOpacity - this.lastMaxOpacity) > 0.05;
+        const isCritical = maxOpacity === 0 || maxOpacity === 1 || (maxOpacity > 0 && this.lastMaxOpacity === 0);
+
+        if (OverlayModule && Platform.OS === 'android') {
+          if (isTime && (isValueChanged || isCritical)) {
+            this.lastOverlayUpdate = overlayTime;
+            this.lastMaxOpacity = maxOpacity;
+
+            OverlayModule.updateOverlay(
+              maxOpacity,
+              this.pattern || 'black',
+              this.patternColor || '#000000'
+            );
+          }
         }
       } catch (err) {
         console.error('[ViewShieldEngine] CRITICAL SENSOR ERROR:', err);

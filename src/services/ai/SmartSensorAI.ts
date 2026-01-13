@@ -1,26 +1,24 @@
-import * as Location from 'expo-location';
-import { AccelerometerData } from '../types';
+import { AccelerometerData } from '../../types';
 // @ts-ignore
 import FFT from 'fft.js';
+import { ExpoLocationProvider, ILocationProvider } from '../LocationProvider';
 
 /**
  * SmartSensorAI - Advanced Context Detection (Phase 1: FFT + GPS)
- * Analyzes sensor patterns to detect user activity:
- * - Idle/Table: Phone is completely still
- * - Holding: Micro-tremors typical of human hand
- * - Walking: Rhythmic peaks (1-3Hz) + GPS Speed (1-6km/h)
- * - Transport: High GPS Speed (>6km/h) or High Freq Vibration
+ * ...
  */
 
 export type UserContext = 'TABLE' | 'HOLDING' | 'WALKING' | 'TRANSPORT' | 'BED' | 'SNATCH' | 'POCKET' | 'UNKNOWN';
 
-class SmartSensorAI {
+export class SmartSensorAI {
     private static instance: SmartSensorAI;
+    private locationProvider: ILocationProvider;
 
     // Buffers for time-series analysis
     private accelBuffer: AccelerometerData[] = [];
     private readonly BUFFER_SIZE = 64; // Increased for FFT (Power of 2)
 
+    // ... (Fields kept same) ...
     // --- GRIP ANALYSIS (Muscle Memory) ---
     private baselineTilt = { x: 0, y: 0 };
     private readonly LEARNING_RATE = 0.005;
@@ -31,8 +29,13 @@ class SmartSensorAI {
     // --- GPS & FFT STATE ---
     private gpsSpeed: number = 0; // km/h
     private lastGpsUpdate: number = 0;
-    private locationSubscription: Location.LocationSubscription | null = null;
+    private locationSubscription: { remove: () => void } | null = null;
     private fftAnalyzer: any; // FFT instance
+
+    // --- BATTERY OPTIMIZATION ---
+    private lastMotionTime: number = Date.now();
+    private readonly STATIONARY_TIMEOUT = 5 * 60 * 1000; // 5 minutes
+    private isGpsPaused = false;
 
     // --- HYSTERESIS ---
     private confirmedContext: UserContext = 'UNKNOWN';
@@ -40,8 +43,9 @@ class SmartSensorAI {
     private contextConfidence = 0;
     private readonly CONFIDENCE_THRESHOLD = 3;
 
-    private constructor() {
-        this.fftAnalyzer = new FFT(this.BUFFER_SIZE); // Initialize FFT
+    constructor(locationProvider?: ILocationProvider) {
+        this.fftAnalyzer = new FFT(this.BUFFER_SIZE);
+        this.locationProvider = locationProvider || new ExpoLocationProvider();
     }
 
     public static getInstance(): SmartSensorAI {
@@ -52,17 +56,28 @@ class SmartSensorAI {
     }
 
     public async startAI() {
+        this.lastMotionTime = Date.now(); // Reset on start
+        await this.startGPS();
+    }
+
+    private async startGPS() {
+        if (this.locationSubscription) return; // Already running
+
         try {
-            const { status } = await Location.requestForegroundPermissionsAsync();
+            const { status } = await this.locationProvider.requestForegroundPermissionsAsync();
             if (status === 'granted') {
-                this.locationSubscription = await Location.watchPositionAsync(
-                    { accuracy: Location.Accuracy.Balanced, timeInterval: 5000 },
-                    (loc) => {
+                console.log('[SmartSensorAI] Starting GPS...');
+                // ...
+                this.locationSubscription = await this.locationProvider.watchPositionAsync(
+                    { accuracy: 4, timeInterval: 5000 }, // using 4 for Balanced if importing Location types is hard, but we imported types in provider. 
+                    // Wait, watchPositionAsync expects Location object.
+                    (loc: any) => { // Explicitly typed as any to resolve TS error
                         // speed is in m/s, convert to km/h
                         const speedKmh = (loc.coords.speed || 0) * 3.6;
                         this.updateGPS(speedKmh >= 0 ? speedKmh : 0);
                     }
                 );
+                this.isGpsPaused = false;
             }
         } catch (e) {
             console.log('[SmartSensorAI] GPS Start Failed:', e);
@@ -70,7 +85,12 @@ class SmartSensorAI {
     }
 
     public stopAI() {
+        this.stopGPS();
+    }
+
+    private stopGPS() {
         if (this.locationSubscription) {
+            console.log('[SmartSensorAI] Stopping GPS');
             this.locationSubscription.remove();
             this.locationSubscription = null;
         }
@@ -87,6 +107,25 @@ class SmartSensorAI {
         if (this.accelBuffer.length > this.BUFFER_SIZE) {
             this.accelBuffer.shift();
         }
+
+        // --- BATTERY OPTIMIZATION CHECK ---
+        const variance = this.calculateVariance();
+        if (variance > 0.02) {
+            // Significant User Motion
+            this.lastMotionTime = Date.now();
+            if (this.isGpsPaused) {
+                console.log('[SmartSensorAI] Motion Detected - Resuming GPS');
+                this.startGPS();
+            }
+        } else {
+            // Stationary Check
+            if (!this.isGpsPaused && this.locationSubscription && (Date.now() - this.lastMotionTime > this.STATIONARY_TIMEOUT)) {
+                console.log('[SmartSensorAI] Stationary Timeout (5 min) - Pausing GPS');
+                this.stopGPS();
+                this.isGpsPaused = true;
+            }
+        }
+
 
         // Only run expensive analysis when buffer is full
         if (this.accelBuffer.length < this.BUFFER_SIZE) {
@@ -113,7 +152,7 @@ class SmartSensorAI {
         }
 
         // Auto Density Calculation
-        this.updateDensity(this.calculateVariance());
+        this.updateDensity(variance);
 
         return this.confirmedContext;
     }

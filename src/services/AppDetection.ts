@@ -1,4 +1,3 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import AppMonitor from '../../modules/app-monitor';
 
 // Simple EventEmitter implementation
@@ -33,54 +32,36 @@ class AppDetection extends EventEmitter {
   // User methods to manage the list
   public getProtectedApps() { return this.protectedApps; }
 
-  public addProtectedApp(packageName: string) {
-    if (!this.protectedApps.includes(packageName)) {
-      this.protectedApps.push(packageName);
-      this.saveProtectedApps();
-    }
-  }
-
-  public removeProtectedApp(packageName: string) {
-    this.protectedApps = this.protectedApps.filter(p => p !== packageName);
-    this.saveProtectedApps();
+  public setProtectedApps(apps: string[]) {
+    this.protectedApps = apps;
   }
 
   public isProtected(packageName: string): boolean {
+    // "Unknown" is never protected unless explicitly added (unlikely)
+    if (!packageName || packageName === "Unknown") return false;
+
     // If list is empty, treat ALL apps as protected (Default behavior)
-    if (this.protectedApps.length === 0) return true;
-    // Always protect the host app in dev/demo mode
-    if (packageName === 'com.viewshield.demo') return true;
+    // BUT user complained "Logic is garbage". Maybe they prefer NOTHING protected by default?
+    // User said: "I must select which app to protect from list".
+    // This implies default should be NONE.
+    // Changing default behavior: Empty list = No Protection (except self).
+    if (this.protectedApps.length === 0) {
+      // If empty, only protect SELF
+      return packageName === 'com.viewshield.demo' || packageName.includes('viewshield');
+    }
+
+    // Always protect the host app
+    if (packageName === 'com.viewshield.demo' || packageName.includes('viewshield')) return true;
+
     return this.protectedApps.includes(packageName);
   }
 
   private constructor() {
     super();
-    this.loadProtectedApps();
+    // this.loadProtectedApps(); // Managed by ViewShieldEngine now
   }
 
-  private async loadProtectedApps() {
-    // Check if running in a browser-like environment (Web or Expo Go Web)
-    // OR just use a try-catch that silences the specific ReferenceError
-    try {
-      // @ts-ignore
-      if (typeof window === 'undefined') return;
-
-      const stored = await AsyncStorage.getItem('viewshield_protected_apps');
-      if (stored) {
-        this.protectedApps = JSON.parse(stored);
-      }
-    } catch (e) {
-      console.warn('Failed to load protected apps', e);
-    }
-  }
-
-  private async saveProtectedApps() {
-    try {
-      await AsyncStorage.setItem('viewshield_protected_apps', JSON.stringify(this.protectedApps));
-    } catch (e) {
-      console.warn('Failed to save protected apps', e);
-    }
-  }
+  // Persistence removed - Managed by ViewShieldEngine
 
   public static getInstance(): AppDetection {
     if (!AppDetection.instance) {
@@ -93,6 +74,13 @@ class AppDetection extends EventEmitter {
     if (this.intervalId) return;
 
     console.log('[AppDetection] Starting monitoring service...');
+
+    // Initial check for permission silently
+    if (!this.hasPermission()) {
+      console.log('[AppDetection] Permission missing on start. Waiting for user action.');
+      this.emit('permissionMissing');
+    }
+
     this.intervalId = setInterval(() => {
       this.checkCurrentApp();
     }, CHECK_INTERVAL);
@@ -100,18 +88,31 @@ class AppDetection extends EventEmitter {
 
   private checkCurrentApp() {
     try {
+      // Check permission without requesting it
       const hasPerm = this.hasPermission();
       if (!hasPerm) {
-        console.log('[AppDetection] Missing usage stats permission');
+        // If we lost permission, just emit and return. Do NOT loop request.
+        // console.log('[AppDetection] Missing usage stats permission (Loop)');
         this.emit('permissionMissing');
         return;
       }
 
       const packageName = AppMonitor.getCurrentApp();
-      if (packageName && packageName !== this.currentPackageName) {
-        console.log('[AppDetection] App changed:', packageName);
-        this.currentPackageName = packageName;
-        this.emit('appChange', packageName);
+      if (packageName) {
+        // If we found a package, update it
+        if (packageName !== this.currentPackageName) {
+          console.log('[AppDetection] App changed:', packageName);
+          this.currentPackageName = packageName;
+          this.emit('appChange', packageName);
+        }
+      } else {
+        // If package is null, we might be in launcher or unknown.
+        // Keep last known? Or switch to "Unknown"?
+        // Safe bet: switch to "Unknown" so we don't protect random stuff if user wants strict list.
+        if (this.currentPackageName !== "Unknown") {
+          this.currentPackageName = "Unknown";
+          this.emit('appChange', "Unknown");
+        }
       }
     } catch (e) {
       console.error('[AppDetection] Error checking app:', e);
