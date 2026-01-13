@@ -1,6 +1,9 @@
 
-# Android
-android/.gradle
+# Enable CNG Mode - Let EAS Build generate fresh native code
+# This fixes the JFrog dependency issue from EAS server init.gradle
+/android
+
+# Android (legacy - kept for reference)
 android/build
 android/app/build
 android/app/src/main/assets/

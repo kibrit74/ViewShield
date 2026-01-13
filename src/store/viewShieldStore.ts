@@ -14,7 +14,7 @@ interface ViewShieldState {
     setPrivacyOpacity: (opacity: number) => void;
     setActiveAppPackage: (pkg: string | null) => void;
     setProtectedApps: (apps: string[]) => void;
-    setProtectionMode: (mode: any) => void; // Using any to avoid circle dep or import properly
+    setProtectionMode: (mode: any) => void;
     setAngleData: (angle: number, isProtected: boolean, aiContext: any) => void;
 }
 
@@ -30,6 +30,6 @@ export const useViewShieldStore = create<ViewShieldState>((set) => ({
     setPrivacyOpacity: (opacity) => set({ privacyOpacity: opacity }),
     setActiveAppPackage: (pkg) => set({ activeAppPackage: pkg }),
     setProtectedApps: (apps) => set({ protectedApps: apps }),
-    setProtectionMode: (mode) => set({}),
-    setAngleData: (angle, isProtected, aiContext) => set({}),
+    setProtectionMode: (_mode) => set({}),
+    setAngleData: (_angle, _isProtected, _aiContext) => set({}),
 }));

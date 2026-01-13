@@ -19,8 +19,6 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false,
       "permissions": [
         "android.permission.PACKAGE_USAGE_STATS",
         "android.permission.SYSTEM_ALERT_WINDOW",
@@ -68,7 +66,7 @@
         "origin": false
       },
       "eas": {
-        "projectId": "98aa988d-31b8-45ba-bc8a-5754f4d205d3"
+        "projectId": "8e696cd2-1420-4b6f-99ab-86632bc84af3"
       }
     }
   }

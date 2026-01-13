@@ -1,5 +1,8 @@
 import { create } from 'zustand';
-import { CamouflageType, PatternType, ProtectionMode, ShakeAction, UserContext } from '../types';
+import { CamouflageType, PatternType, ProtectionMode, ShakeAction } from '../types';
+
+// UserContext type - defined locally to avoid circular imports
+export type UserContext = 'TABLE' | 'HOLDING' | 'WALKING' | 'TRANSPORT' | 'BED' | 'SNATCH' | 'POCKET' | 'UNKNOWN';
 
 interface ViewShieldState {
     // Engine State

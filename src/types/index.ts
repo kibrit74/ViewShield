@@ -3,6 +3,9 @@
  * Centralized types for better code quality
  */
 
+// AI Context Types
+export type UserContext = 'TABLE' | 'HOLDING' | 'WALKING' | 'TRANSPORT' | 'BED' | 'SNATCH' | 'POCKET' | 'UNKNOWN';
+
 // Privacy State
 export interface PrivacyState {
     left: number;
