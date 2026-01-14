@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "deneme",
-    "slug": "deneme",
+    "name": "wievsield",
+    "slug": "wievsield",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "deneme",
+    "scheme": "wievsield",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
@@ -67,8 +67,9 @@
         "origin": false
       },
       "eas": {
-        "projectId": "98aa988d-31b8-45ba-bc8a-5754f4d205d3"
+        "projectId": "b93fe922-5cca-450c-97da-e30a6e3c10f2"
       }
-    }
+    },
+    "owner": "zubodev"
   }
 }

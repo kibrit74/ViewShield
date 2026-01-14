@@ -33,7 +33,9 @@ export type EngineEventType = 'angleUpdate' | 'shakeDetected' | 'patternChange' 
     | 'scheduleActivated'
     | 'camouflageTypeChange'
     | 'camouflageActiveChange'
-    | 'protectionStrategyChange';
+    | 'protectionStrategyChange'
+    | 'profileChange'
+    | 'wifiSafeModeChange';
 
 export interface AngleUpdateData {
     angle: number;
@@ -47,7 +49,7 @@ export interface DNDStatusData {
 }
 
 // Pattern Types
-export type PatternType = 'lines' | 'noise' | 'text' | 'glitch';
+export type PatternType = 'lines' | 'noise' | 'text' | 'glitch' | 'black' | 'dots' | 'gradient' | 'privacy_lines' | 'privacy_gradient' | 'frosted_privacy';
 
 // Protection Mode (full screen vs directional)
 export type ProtectionMode = 'full' | 'directional';

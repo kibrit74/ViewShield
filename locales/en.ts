@@ -182,4 +182,5 @@ export default {
   // Privacy Patterns
   patternPrivacyLines: 'Privacy Lines',
   patternPrivacyGradient: 'Privacy Gradient',
+  patternFrostedPrivacy: 'Frosted Glass Privacy',
 };

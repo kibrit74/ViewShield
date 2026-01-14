@@ -182,4 +182,5 @@ export default {
   // Gizlilik Desenleri
   patternPrivacyLines: 'Gizlilik Çizgileri',
   patternPrivacyGradient: 'Gizlilik Gradyanı',
+  patternFrostedPrivacy: 'Buzlu Cam Koruması',
 };

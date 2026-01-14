@@ -10,20 +10,20 @@ import { useLocalization } from '../../hooks/use-localization';
 import { useTheme } from '../../hooks/use-theme';
 import { CAMOUFLAGE_OPTIONS, ScheduleItem } from '../../src/config';
 import ViewShieldEngine from '../../src/services/ViewShieldEngine';
-import type { CamouflageType, ProtectionMode, ProtectionStrategy, ShakeAction } from '../../src/types';
+import type { CamouflageType, PatternType, ProtectionMode, ProtectionStrategy, ShakeAction } from '../../src/types';
 
 export default function SettingsScreen() {
   const [sensitivity, setSensitivity] = useState(0.5);
   const [faceTracking, setFaceTracking] = useState(false);
   const [protectionStrategy, setProtectionStrategy] = useState<ProtectionStrategy>('hybrid');
-  const [selectedPattern, setSelectedPattern] = useState<'lines' | 'noise' | 'text' | 'glitch'>('lines');
+  const [selectedPattern, setSelectedPattern] = useState<PatternType>('lines');
   const [protectionMode, setProtectionMode] = useState<ProtectionMode>('full');
   const [patternColor, setPatternColor] = useState('#000000');
-  const [schedules, setSchedules] = useState<ScheduleItem[]>(ViewShieldEngine.getSchedules());
-  const [shakeAction, setShakeAction] = useState<ShakeAction>(ViewShieldEngine.getShakeAction());
-  const [camouflageType, setCamouflageType] = useState<CamouflageType>(ViewShieldEngine.getCamouflageType());
-  const [wifiSafeMode, setWifiSafeMode] = useState(ViewShieldEngine.getWifiSafeMode());
-  const [screenCaptureProtection, setScreenCaptureProtection] = useState(false); // Initial default, loaded async
+  const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
+  const [shakeAction, setShakeAction] = useState<ShakeAction>('max_privacy');
+  const [camouflageType, setCamouflageType] = useState<CamouflageType>('black');
+  const [wifiSafeMode, setWifiSafeMode] = useState(false);
+  const [screenCaptureProtection, setScreenCaptureProtection] = useState(false);
   const [usagePermission, setUsagePermission] = useState(false);
   const [debugMode, setDebugMode] = useState(false);
   const router = useRouter();
@@ -38,25 +38,25 @@ export default function SettingsScreen() {
   }, []);
 
   const loadSettings = async () => {
-    // Sensitivity is stored but getter may not exist, use state default
-    // setSensitivity(ViewShieldEngine.getSensitivity()); // Not available
-    setProtectionStrategy(ViewShieldEngine.getProtectionStrategy());
-    setSelectedPattern(ViewShieldEngine.getPattern());
-    setProtectionMode(ViewShieldEngine.getProtectionMode());
-    setPatternColor(ViewShieldEngine.getPatternColor());
-    setSchedules(ViewShieldEngine.getSchedules());
-    setShakeAction(ViewShieldEngine.getShakeAction());
-    setCamouflageType(ViewShieldEngine.getCamouflageType());
-    setWifiSafeMode(ViewShieldEngine.getWifiSafeMode());
-    // setDebugMode(ViewShieldEngine.isDebugMode()); // isDebugMode is private
-    // Usage Permission Check
-    const hasUsage = ViewShieldEngine.hasUsagePermission();
-    setUsagePermission(hasUsage);
-
     try {
+      // Load all settings safely with try-catch
+      setProtectionStrategy(ViewShieldEngine.getProtectionStrategy());
+      setSelectedPattern(ViewShieldEngine.getPattern());
+      setProtectionMode(ViewShieldEngine.getProtectionMode());
+      setPatternColor(ViewShieldEngine.getPatternColor());
+      setSchedules(ViewShieldEngine.getSchedules() || []);
+      setShakeAction(ViewShieldEngine.getShakeAction());
+      setCamouflageType(ViewShieldEngine.getCamouflageType());
+      setWifiSafeMode(ViewShieldEngine.getWifiSafeMode());
+
+      const hasUsage = ViewShieldEngine.hasUsagePermission();
+      setUsagePermission(hasUsage);
+
       const screenCapture = await AsyncStorage.getItem('viewShield_screenCaptureProtection');
       setScreenCaptureProtection(screenCapture === 'true');
-    } catch (e) { console.warn("Failed to load screen capture setting", e); }
+    } catch (e) {
+      console.warn('[SettingsScreen] Failed to load settings:', e);
+    }
   };
 
   const handleSave = async () => {
@@ -154,39 +154,25 @@ export default function SettingsScreen() {
           />
         </View>
 
-        {/* Protection Mode */}
+
+        {/* Pattern Config */}
         <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <ThemedText type="subtitle">{t('protectionMode')}</ThemedText>
+          <ThemedText type="subtitle">{t('patternStyle')}</ThemedText>
           <View style={styles.optionRow}>
-            <TouchableOpacity onPress={() => setProtectionMode('full')} style={[styles.optionBtn, protectionMode === 'full' && { backgroundColor: colors.tint }]}>
-              <Text style={[styles.optionText, protectionMode === 'full' && { color: 'white' }]}>{t('protectionModeFull')}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => setProtectionMode('directional')} style={[styles.optionBtn, protectionMode === 'directional' && { backgroundColor: colors.tint }]}>
-              <Text style={[styles.optionText, protectionMode === 'directional' && { color: 'white' }]}>{t('protectionModeDirectional')}</Text>
-            </TouchableOpacity>
+            {(['lines', 'dots', 'black', 'frosted_privacy'] as const).map(p => (
+              <TouchableOpacity key={p} onPress={() => setSelectedPattern(p)} style={[styles.optionBtn, selectedPattern === p && { backgroundColor: colors.tint }]}>
+                <Text style={[styles.optionText, selectedPattern === p && { color: 'white' }]}>{p === 'frosted_privacy' ? '🧊' : p}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <ThemedText type="subtitle" style={{ marginTop: 10 }}>{t('patternColor')}</ThemedText>
+          <View style={styles.optionRow}>
+            {(['#000000', '#FFFFFF', '#FF0000', '#00FF00', '#0000FF'] as const).map(c => (
+              <TouchableOpacity key={c} onPress={() => setPatternColor(c)} style={[styles.colorBtn, { backgroundColor: c }, patternColor === c && { borderWidth: 2, borderColor: colors.tint }]} />
+            ))}
           </View>
         </View>
-
-        {/* Pattern Config - Show when protection mode is full or directional */}
-        {(protectionMode === 'full' || protectionMode === 'directional') && (
-          <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <ThemedText type="subtitle">{t('patternStyle')}</ThemedText>
-            <View style={styles.optionRow}>
-              {(['lines', 'noise', 'text', 'glitch'] as const).map(p => (
-                <TouchableOpacity key={p} onPress={() => setSelectedPattern(p)} style={[styles.optionBtn, selectedPattern === p && { backgroundColor: colors.tint }]}>
-                  <Text style={[styles.optionText, selectedPattern === p && { color: 'white' }]}>{p}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <ThemedText type="subtitle" style={{ marginTop: 10 }}>{t('patternColor')}</ThemedText>
-            <View style={styles.optionRow}>
-              {(['#000000', '#FFFFFF', '#FF0000', '#00FF00', '#0000FF'] as const).map(c => (
-                <TouchableOpacity key={c} onPress={() => setPatternColor(c)} style={[styles.colorBtn, { backgroundColor: c }, patternColor === c && { borderWidth: 2, borderColor: colors.tint }]} />
-              ))}
-            </View>
-          </View>
-        )}
 
         {/* Camouflage */}
         <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>

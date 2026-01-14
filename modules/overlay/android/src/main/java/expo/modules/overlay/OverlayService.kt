@@ -36,6 +36,7 @@ class OverlayService : Service(), SensorEventListener {
         const val ACTION_HIDE = "expo.modules.overlay.HIDE"
         const val ACTION_DEBUG = "expo.modules.overlay.DEBUG"
         const val ACTION_UPDATE_PROTECTED_APPS = "expo.modules.overlay.UPDATE_PROTECTED_APPS"
+        const val ACTION_UPDATE_SETTINGS = "expo.modules.overlay.UPDATE_SETTINGS"
         const val ACTION_START_AUTONOMOUS = "expo.modules.overlay.START_AUTONOMOUS"
         const val ACTION_STOP_AUTONOMOUS = "expo.modules.overlay.STOP_AUTONOMOUS"
         
@@ -116,6 +117,20 @@ class OverlayService : Service(), SensorEventListener {
             ACTION_UPDATE_PROTECTED_APPS -> {
                 loadProtectedApps()
             }
+            ACTION_UPDATE_SETTINGS -> {
+                // Pattern ve renk ayarlarını hemen uygula
+                val pattern = intent.getStringExtra(EXTRA_PATTERN) ?: currentPattern
+                val color = intent.getStringExtra(EXTRA_COLOR) ?: currentColor
+                currentPattern = pattern
+                currentColor = color
+                android.util.Log.d("OverlayService", "Settings updated: pattern=$pattern, color=$color")
+                // Eğer overlay gösteriliyorsa hemen güncelle
+                overlayView?.let {
+                    it.pattern = pattern
+                    it.overlayColor = Color.parseColor(color)
+                    it.invalidate()
+                }
+            }
             ACTION_START_AUTONOMOUS -> {
                 startAutonomousMode()
             }
@@ -177,15 +192,24 @@ class OverlayService : Service(), SensorEventListener {
         try {
             val foregroundApp = getCurrentForegroundApp()
             val wasProtected = isCurrentAppProtected
-            isCurrentAppProtected = foregroundApp != null && protectedApps.contains(foregroundApp)
+            
+            // ViewShield'in kendi paketi de korunan olarak say
+            // Bu sayede uygulama içindeyken overlay kapanmaz
+            val ownPackage = packageName
+            val isOwnApp = foregroundApp == ownPackage
+            isCurrentAppProtected = foregroundApp != null && (protectedApps.contains(foregroundApp) || isOwnApp)
             
             // Durum değiştiyse log yaz
             if (wasProtected != isCurrentAppProtected) {
-                android.util.Log.d("OverlayService", "App changed: $foregroundApp, Protected: $isCurrentAppProtected")
+                android.util.Log.d("OverlayService", "App changed: $foregroundApp, Protected: $isCurrentAppProtected, IsOwnApp: $isOwnApp")
             }
             
-            // Korunmayan uygulamadaysa overlay'i gizle
-            if (!isCurrentAppProtected && isOverlayShowing) {
+            // Korunan uygulamadaysa overlay'i göster, değilse gizle (ama kendi uygulamamız hariç)
+            if (isCurrentAppProtected && !isOverlayShowing) {
+                // Korunan uygulamaya geçildi, overlay'i göster
+                showOverlay(currentOpacity, currentPattern, currentColor)
+            } else if (!isCurrentAppProtected && isOverlayShowing) {
+                // Korunmayan uygulamaya geçildi, overlay'i gizle
                 hideOverlay()
             }
         } catch (e: Exception) {
@@ -282,7 +306,7 @@ class OverlayService : Service(), SensorEventListener {
         }
     }
     
-    private fun showOverlay() {
+    private fun showOverlay(opacity: Float = currentOpacity, pattern: String = currentPattern, color: String = currentColor) {
         if (isOverlayShowing) return
         
         val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -304,7 +328,13 @@ class OverlayService : Service(), SensorEventListener {
         )
         params.gravity = Gravity.TOP or Gravity.START
         
-        overlayView = OverlayView(this)
+        overlayView = OverlayView(this).apply {
+            this.opacity = opacity
+            this.pattern = pattern
+            this.overlayColor = parseColor(color)
+        }
+        
+        android.util.Log.d("OverlayService", "showOverlay: opacity=$opacity, pattern=$pattern, color=$color")
         
         try {
             windowManager?.addView(overlayView, params)
@@ -424,6 +454,9 @@ class OverlayService : Service(), SensorEventListener {
                 "privacy_gradient" -> {
                     drawPrivacyGradientPattern(canvas, alpha)
                 }
+                "frosted_privacy" -> {
+                    drawFrostedPrivacyPattern(canvas, alpha)
+                }
                 else -> {
                     // Default solid color
                     val r = Color.red(overlayColor)
@@ -536,6 +569,53 @@ class OverlayService : Service(), SensorEventListener {
                     height.toFloat(), 
                     paint
                 )
+            }
+        }
+        
+        // Frosted Privacy - Premium cam efekti + lines kombinasyonu
+        // Samsung bildirim paneli gibi görünüm + omuz izleme koruması
+        private fun drawFrostedPrivacyPattern(canvas: Canvas, alpha: Int) {
+            // 1. Arka plan - Buzlu cam efekti (frost layer)
+            // Gaussian blur simülasyonu - ince gradientler
+            val frostAlpha = (alpha * 0.6f).toInt().coerceIn(0, 255)
+            
+            // Yatay gradientler - kenarlar daha koyu (privacy)
+            val horizontalSteps = 40
+            val stepWidth = width.toFloat() / horizontalSteps
+            for (i in 0 until horizontalSteps) {
+                // Kenarlardan merkeze azalan yoğunluk
+                val distFromEdge = kotlin.math.abs((i.toFloat() / horizontalSteps) - 0.5f) * 2f
+                val layerAlpha = (frostAlpha * (0.4f + distFromEdge * 0.6f)).toInt().coerceIn(0, 255)
+                
+                // Hafif mavi-gri ton (cam efekti)
+                paint.color = Color.argb(layerAlpha, 20, 30, 40)
+                canvas.drawRect(
+                    i * stepWidth, 0f,
+                    (i + 1) * stepWidth, height.toFloat(),
+                    paint
+                )
+            }
+            
+            // 2. İnce dikey çizgiler - Gerçek koruma katmanı
+            val lineAlpha = (alpha * 0.7f).toInt().coerceIn(0, 255)
+            paint.color = Color.argb(lineAlpha, 0, 0, 0)
+            paint.strokeWidth = 2f
+            
+            val spacing = 8f // Sık çizgiler = daha iyi koruma
+            var x = 0f
+            while (x < width) {
+                canvas.drawLine(x, 0f, x, height.toFloat(), paint)
+                x += spacing
+            }
+            
+            // 3. Hafif noise efekti - Realitik cam görünümü
+            val noiseAlpha = (alpha * 0.15f).toInt().coerceIn(0, 100)
+            paint.color = Color.argb(noiseAlpha, 255, 255, 255)
+            val random = java.util.Random(42) // Sabit seed = tutarlı noise
+            for (i in 0 until 200) {
+                val rx = random.nextFloat() * width
+                val ry = random.nextFloat() * height
+                canvas.drawCircle(rx, ry, 1f, paint)
             }
         }
     }

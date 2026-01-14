@@ -130,14 +130,29 @@ class OverlayModule : Module() {
             return@AsyncFunction true
         }
 
-        // Pattern ve renk ayarlarını kaydet
+        // Pattern ve renk ayarlarını kaydet VE servise bildir
         AsyncFunction("setSettings") { pattern: String, color: String ->
             val context = appContext.reactContext ?: return@AsyncFunction false
+            
+            // SharedPreferences'a kaydet
             val prefs = context.getSharedPreferences("viewshield", android.content.Context.MODE_PRIVATE)
             prefs.edit()
                 .putString("pattern", pattern)
                 .putString("patternColor", color)
                 .apply()
+            
+            // Çalışan servise de bildir - pattern hemen uygulansin!
+            val intent = Intent(context, OverlayService::class.java).apply {
+                action = OverlayService.ACTION_UPDATE_SETTINGS
+                putExtra(OverlayService.EXTRA_PATTERN, pattern)
+                putExtra(OverlayService.EXTRA_COLOR, color)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+            
             return@AsyncFunction true
         }
     }

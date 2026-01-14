@@ -6,11 +6,13 @@ export function useThemeColor(
   colorName: keyof typeof Colors.light & keyof typeof Colors.dark
 ) {
   const { theme } = useTheme();
-  const colorFromProps = props[theme];
+  // Safe validation of theme key
+  const safeTheme = (theme === 'light' || theme === 'dark') ? theme : 'light';
+  const colorFromProps = props[safeTheme];
 
   if (colorFromProps) {
     return colorFromProps;
   } else {
-    return Colors[theme][colorName];
+    return Colors[safeTheme][colorName];
   }
 }

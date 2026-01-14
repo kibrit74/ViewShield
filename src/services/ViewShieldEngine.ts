@@ -7,6 +7,7 @@ import { Accelerometer, Gyroscope } from 'expo-sensors';
 import * as TaskManager from 'expo-task-manager';
 import { AppState, Platform, Vibration } from 'react-native';
 import { DEFAULT_SCHEDULES, ENGINE_CONFIG, PRESETS, PRIVACY_CONFIG, SENSOR_CONFIG } from '../config';
+import { ACTIVE_PROFILE_KEY, DEFAULT_PROFILES, PROFILE_STORAGE_KEY, ProtectionProfile } from '../config/profiles';
 import { useViewShieldStore } from '../store/viewShieldStore';
 import type { AccelerometerData, CamouflageType, EngineEventListener, EngineEventType, PatternType, ProtectionMode, ProtectionStrategy, ScheduleItem, ShakeAction } from '../types';
 import { SmartSensorAI } from './ai/SmartSensorAI';
@@ -82,6 +83,7 @@ class ViewShieldEngine {
 
   // WiFi Safe Mode
   private wifiSafeMode = false;
+  private wifiCheckInterval: ReturnType<typeof setInterval> | null = null;
 
   // Wifi Safe Mode state
   private isWifiSafe = false;
@@ -120,9 +122,12 @@ class ViewShieldEngine {
   // AI Service
   private smartSensorAI: SmartSensorAI;
 
+  // State loading promise for race condition fix
+  private stateLoadedPromise: Promise<void>;
+
   private constructor() {
     this.smartSensorAI = new SmartSensorAI(new ExpoLocationProvider());
-    this.loadState();
+    this.stateLoadedPromise = this.loadState();
   }
 
   private async loadState() {
@@ -215,11 +220,16 @@ class ViewShieldEngine {
     this.pattern = pattern;
     this.emit('patternChange', pattern);
     AsyncStorage.setItem('viewShield_pattern', pattern);
-    // Native servise senkronize et
+    // Native servise senkronize et ve hemen uygula
     if (OverlayModule && Platform.OS === 'android') {
+      console.log(`[ViewShieldEngine] Setting pattern to: ${pattern}`);
       OverlayModule.setSettings(pattern, this.patternColor).catch((e: any) =>
         console.warn('[ViewShieldEngine] Failed to sync pattern to native', e)
       );
+      // Eğer overlay açıksa hemen güncelle
+      if (this.isRunning) {
+        OverlayModule.updateOverlay(this.lastMaxOpacity || 0.5, pattern, this.patternColor);
+      }
     }
   }
 
@@ -544,13 +554,26 @@ class ViewShieldEngine {
       console.log('[ViewShieldEngine] Already running, skipping start.');
       return;
     }
-    // console.log('[ViewShieldEngine] STARTING ENGINE...');
+    console.log('[ViewShieldEngine] STARTING ENGINE...');
     this.isRunning = true;
     useViewShieldStore.getState().setShieldActive(true);
     SensorManager.start();
     AppDetection.start();
     this.smartSensorAI.startAI(); // Phase 1: Initialize GPS/FFT
     this.activatePrivacyFilter();
+
+    // WiFi Safe Mode - State yüklendikten sonra kontrol et
+    this.stateLoadedPromise.then(() => {
+      console.log(`[ViewShieldEngine] State loaded, wifiSafeMode=${this.wifiSafeMode}`);
+      if (this.wifiSafeMode) {
+        this.checkWifiStatus(); // İlk kontrol
+        // Her 10 saniyede bir WiFi durumunu kontrol et
+        this.wifiCheckInterval = setInterval(() => {
+          this.checkWifiStatus();
+        }, 10000);
+        console.log('[ViewShieldEngine] WiFi safe mode monitoring started');
+      }
+    });
 
     // Battery optimization: REMOVED for System Overlay support.
     // We now keep sensors ACTIVE even in background to drive the overlay.
@@ -713,6 +736,12 @@ class ViewShieldEngine {
 
     // Emit to UI
     this.emit('angleUpdate', { angle: 0, isProtected: false });
+
+    // Stop WiFi check interval
+    if (this.wifiCheckInterval) {
+      clearInterval(this.wifiCheckInterval);
+      this.wifiCheckInterval = null;
+    }
 
     // Stop Heartbeat
     Location.stopLocationUpdatesAsync(HEARTBEAT_TASK).catch(e => console.log('Error stopping heartbeat', e));

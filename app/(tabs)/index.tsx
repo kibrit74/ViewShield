@@ -9,6 +9,7 @@ import OverlayModule from '../../modules/overlay';
 import ViewShieldEngine from '../../src/services/ViewShieldEngine';
 
 // Mock data for apps. In a real app, you'd use a native module to get installed apps.
+import AILearningCard from '../../components/AILearningCard';
 import Dashboard from '../../components/Dashboard';
 import { SecureNotification } from '../../components/SecureNotification';
 import { useTheme } from '../../hooks/use-theme';
@@ -94,6 +95,9 @@ export default function HomeScreen() {
           <Dashboard />
         </View>
 
+        {/* AI LEARNING STATUS CARD */}
+        <AILearningCard />
+
         <ThemedView style={styles.titleContainer}>
           <ThemedText type="title">{t('welcome')}</ThemedText>
           <ThemedText type="subtitle" style={{ color: colors.tint }}>{t('secureTitle')}</ThemedText>
@@ -137,7 +141,7 @@ export default function HomeScreen() {
 
         {/* ACTION BUTTONS */}
         <View style={styles.actionContainer}>
-          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.card }]} onPress={() => router.push('/protection-list')}>
+          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.card }]} onPress={() => router.push('/protection-list' as any)}>
             <IconSymbol size={24} name="shield.checkerboard" color={colors.text} />
             <ThemedText>{t('manageApps')}</ThemedText>
           </TouchableOpacity>
