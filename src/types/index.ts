@@ -56,7 +56,7 @@ export type ProtectionMode = 'full' | 'directional';
 export type ProtectionStrategy = 'hybrid' | 'gyro_only' | 'face_only';
 
 // Camouflage Types
-export type ShakeAction = 'max_privacy' | 'camouflage';
+export type ShakeAction = 'max_privacy' | 'camouflage' | 'none' | 'toggle' | 'panic';
 export type CamouflageType = 'black' | 'spreadsheet' | 'reader' | 'browser' | 'calculator';
 
 // Preset Configuration

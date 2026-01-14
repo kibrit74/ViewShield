@@ -138,4 +138,48 @@ export default {
   protectionInactive: 'Koruma Pasif',
   secureTitle: 'Ekranını Koru',
   welcome: 'Hoşgeldin',
+
+  // New UI Keys
+  on: 'AÇIK',
+  off: 'KAPALI',
+  cancel: 'Kapat',
+  overlayPermissionTitle: '⚠️ Kritik İzin Eksik',
+  overlayPermissionMessage: 'ViewShield\'ın WhatsApp, Instagram gibi uygulamaların üzerinde çalışabilmesi için "Diğer Uygulamaların Üzerinde Göster" izni şarttır.',
+  monitoringMessage: 'ViewShield ekran gizliliğini izliyor.',
+  darkTheme: 'Koyu',
+  lightTheme: 'Açık',
+
+  // Protection Screen
+  loadingApps: 'Uygulamalar yükleniyor...',
+  protected: 'Korunan',
+  total: 'Toplam',
+  searchPlaceholder: 'Uygulama ara...',
+  appListEmpty: 'Uygulama Listesi Boş',
+  usagePermissionHint: 'Yüklü uygulamaları görmek için "Uygulama Kullanım Erişimi" izni gerekli.',
+  permissionGrant: 'İzin Ver',
+  protectedAppsTitle: 'Korunan Uygulamalar',
+  noAppsFound: 'Henüz yüklü uygulama bulunamadı.',
+  error: 'Hata',
+  appListLoadError: 'Uygulama listesi yüklenemedi. Lütfen izinleri kontrol edin.',
+
+  // Dashboard & Tabs
+  tabHome: 'Anasayfa',
+  tabProtection: 'Koruma',
+  tabSettings: 'Ayarlar',
+  privacyScore: 'Gizlilik Puanı',
+  protectedAppsCount: 'Korunan Uyg.',
+  debugMode: 'Debug Modu',
+
+  // Profiller
+  profileMetro: 'Metro / Toplu Taşıma',
+  profileOffice: 'Ofis',
+  profileHome: 'Ev',
+  profileCafe: 'Kafe',
+  profileCustom: 'Özel',
+  profiles: 'Profiller',
+  selectProfile: 'Profil Seç',
+
+  // Gizlilik Desenleri
+  patternPrivacyLines: 'Gizlilik Çizgileri',
+  patternPrivacyGradient: 'Gizlilik Gradyanı',
 };

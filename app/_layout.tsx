@@ -14,7 +14,6 @@ SplashScreen.preventAutoHideAsync();
 
 import CamouflageOverlay from '../components/CamouflageOverlay';
 import ErrorBoundary from '../components/ErrorBoundary';
-import FaceTracker from '../components/FaceTracker';
 import OnboardingScreen from '../components/Onboarding';
 import PrivacyOverlay from '../components/PrivacyOverlay';
 import { useColorScheme } from '../hooks/use-color-scheme';
@@ -65,6 +64,10 @@ function AppContent() {
 
   // Callback when face detection status changes
   const handleFaceDetection = useCallback((hasFace: boolean) => {
+    // console.log(`[ViewShield-Face] Face Detected: ${hasFace}`); // Log at high frequency might be spam, but user wants it.
+    // Let's log only on change? No, useCallback dependencies are default.
+    // FaceTracker likely calls this often. Let's start with a log.
+    console.log(`[ViewShield-Face] Face State Changed: ${hasFace ? 'DETECTED' : 'LOST'}`);
     ViewShieldEngine.setFaceDetected(hasFace);
   }, []);
 
@@ -96,10 +99,12 @@ function AppContent() {
       <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
       <PrivacyOverlay />
       <CamouflageOverlay />
-      <FaceTracker
+      {/* FaceTracker geçici olarak devre dışı - expo-face-detector SDK 52'de deprecated
+          TODO: react-native-vision-camera ile yeniden implement edilecek */}
+      {/* <FaceTracker
         enabled={faceTrackingEnabled}
         onFaceDetected={handleFaceDetection}
-      />
+      /> */}
     </NavigationThemeProvider>
   );
 }

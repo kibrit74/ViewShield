@@ -6,6 +6,7 @@ declare class AppMonitorModule extends NativeModule<AppMonitorModuleEvents> {
   getCurrentApp(): string | null;
   hasPermission(): boolean;
   requestPermission(): void;
+  getInstalledApps(): Array<{ name: string, package: string }> | null;
 }
 
 // This call loads the native module object from the JSI.
@@ -18,6 +19,12 @@ try {
     getCurrentApp: () => 'com.viewshield.demo', // Mock dummy app that we can protect
     hasPermission: () => true, // Access allowed in mock
     requestPermission: () => { },
+    getInstalledApps: () => [
+      { name: 'WhatsApp', package: 'com.whatsapp' },
+      { name: 'Instagram', package: 'com.instagram.android' },
+      { name: 'Chrome', package: 'com.android.chrome' },
+      { name: 'Banka Uygulaması', package: 'com.bank.app' },
+    ],
     addListener: () => { },
     removeListeners: () => { },
   } as any;

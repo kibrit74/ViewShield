@@ -32,12 +32,12 @@ const PrivacyPattern: React.FC<PrivacyPatternProps> = ({ opacity, color = '#000'
 
         // Jitter loop for Noise/Glitch
         jitterX.value = withRepeat(
-            withTiming(10, { duration: 100, easing: Easing.bounce }),
+            withTiming(10, { duration: 100, easing: Easing.inOut(Easing.quad) }),
             -1,
             true
         );
         jitterY.value = withRepeat(
-            withTiming(5, { duration: 150, easing: Easing.elastic }),
+            withTiming(5, { duration: 150, easing: Easing.inOut(Easing.cubic) }),
             -1,
             true
         );

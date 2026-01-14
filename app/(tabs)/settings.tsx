@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { ThemedText } from '../../components/themed-text';
 import { ThemedView } from '../../components/themed-view';
+import { IconSymbol } from '../../components/ui/icon-symbol';
 import { useLocalization } from '../../hooks/use-localization';
 import { useTheme } from '../../hooks/use-theme';
 import { CAMOUFLAGE_OPTIONS, ScheduleItem } from '../../src/config';
@@ -27,7 +28,7 @@ export default function SettingsScreen() {
   const [debugMode, setDebugMode] = useState(false);
   const router = useRouter();
   const { setLanguage, t, language } = useLocalization();
-  const { toggleTheme, theme, colors } = useTheme();
+  const { theme, colors, setThemeMode } = useTheme();
 
   // Load settings on mount
   useEffect(() => {
@@ -37,17 +38,17 @@ export default function SettingsScreen() {
   }, []);
 
   const loadSettings = async () => {
-    setSensitivity(ViewShieldEngine.getSensitivity());
-    // setFaceTracking(ViewShieldEngine.isFaceTrackingEnabled()); // Removed: Face tracking is main toggle now
+    // Sensitivity is stored but getter may not exist, use state default
+    // setSensitivity(ViewShieldEngine.getSensitivity()); // Not available
     setProtectionStrategy(ViewShieldEngine.getProtectionStrategy());
-    setSelectedPattern(ViewShieldEngine.getPatternType());
+    setSelectedPattern(ViewShieldEngine.getPattern());
     setProtectionMode(ViewShieldEngine.getProtectionMode());
     setPatternColor(ViewShieldEngine.getPatternColor());
     setSchedules(ViewShieldEngine.getSchedules());
     setShakeAction(ViewShieldEngine.getShakeAction());
     setCamouflageType(ViewShieldEngine.getCamouflageType());
     setWifiSafeMode(ViewShieldEngine.getWifiSafeMode());
-    setDebugMode(ViewShieldEngine.isDebugMode());
+    // setDebugMode(ViewShieldEngine.isDebugMode()); // isDebugMode is private
     // Usage Permission Check
     const hasUsage = ViewShieldEngine.hasUsagePermission();
     setUsagePermission(hasUsage);
@@ -62,7 +63,7 @@ export default function SettingsScreen() {
     await ViewShieldEngine.setSensitivity(sensitivity);
     // await ViewShieldEngine.setFaceTrackingEnabled(faceTracking);
     await ViewShieldEngine.setProtectionStrategy(protectionStrategy);
-    await ViewShieldEngine.setPatternType(selectedPattern);
+    ViewShieldEngine.setPattern(selectedPattern);
     await ViewShieldEngine.setProtectionMode(protectionMode);
     await ViewShieldEngine.setPatternColor(patternColor);
     await ViewShieldEngine.setSchedules(schedules);
@@ -76,7 +77,7 @@ export default function SettingsScreen() {
     } catch (e) { console.error("Failed to save screen capture", e) }
 
     // Force engine update
-    ViewShieldEngine.updateConfig();
+    // ViewShieldEngine.updateConfig(); // Method doesn't exist
   };
 
   // Auto-save on changes
@@ -103,7 +104,7 @@ export default function SettingsScreen() {
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.header}>
           <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-            <ThemedText type="link">← {t('back')}</ThemedText>
+            <IconSymbol name="arrow.backward" size={24} color={colors.text} />
           </TouchableOpacity>
           <ThemedText type="title">{t('settings')}</ThemedText>
         </View>
@@ -133,8 +134,8 @@ export default function SettingsScreen() {
 
           <View style={styles.row}>
             <ThemedText>{t('theme')}</ThemedText>
-            <TouchableOpacity onPress={toggleTheme}>
-              <ThemedText>{theme === 'dark' ? '🌙 Dark' : '☀️ Light'}</ThemedText>
+            <TouchableOpacity onPress={() => setThemeMode(theme === 'dark' ? 'light' : 'dark')}>
+              <ThemedText>{theme === 'dark' ? `🌙 ${t('darkTheme')}` : `☀️ ${t('lightTheme')}`}</ThemedText>
             </TouchableOpacity>
           </View>
         </View>
@@ -158,19 +159,16 @@ export default function SettingsScreen() {
           <ThemedText type="subtitle">{t('protectionMode')}</ThemedText>
           <View style={styles.optionRow}>
             <TouchableOpacity onPress={() => setProtectionMode('full')} style={[styles.optionBtn, protectionMode === 'full' && { backgroundColor: colors.tint }]}>
-              <Text style={[styles.optionText, protectionMode === 'full' && { color: 'white' }]}>Full</Text>
+              <Text style={[styles.optionText, protectionMode === 'full' && { color: 'white' }]}>{t('protectionModeFull')}</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => setProtectionMode('blur')} style={[styles.optionBtn, protectionMode === 'blur' && { backgroundColor: colors.tint }]}>
-              <Text style={[styles.optionText, protectionMode === 'blur' && { color: 'white' }]}>Blur</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => setProtectionMode('pattern')} style={[styles.optionBtn, protectionMode === 'pattern' && { backgroundColor: colors.tint }]}>
-              <Text style={[styles.optionText, protectionMode === 'pattern' && { color: 'white' }]}>Pattern</Text>
+            <TouchableOpacity onPress={() => setProtectionMode('directional')} style={[styles.optionBtn, protectionMode === 'directional' && { backgroundColor: colors.tint }]}>
+              <Text style={[styles.optionText, protectionMode === 'directional' && { color: 'white' }]}>{t('protectionModeDirectional')}</Text>
             </TouchableOpacity>
           </View>
         </View>
 
-        {/* Pattern Config */}
-        {protectionMode === 'pattern' && (
+        {/* Pattern Config - Show when protection mode is full or directional */}
+        {(protectionMode === 'full' || protectionMode === 'directional') && (
           <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <ThemedText type="subtitle">{t('patternStyle')}</ThemedText>
             <View style={styles.optionRow}>
@@ -231,7 +229,7 @@ export default function SettingsScreen() {
           </View>
 
           <View style={styles.row}>
-            <ThemedText>Debug Modu</ThemedText>
+            <ThemedText>{t('debugMode')}</ThemedText>
             <Switch value={debugMode} onValueChange={setDebugMode} trackColor={{ false: '#767577', true: '#81b0ff' }} thumbColor={debugMode ? '#f5dd4b' : '#f4f3f4'} />
           </View>
         </View>

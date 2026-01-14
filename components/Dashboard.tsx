@@ -1,6 +1,7 @@
 import * as Location from 'expo-location';
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { useLocalization } from '../hooks/use-localization';
 import { useTheme } from '../hooks/use-theme';
 import { useViewShieldStore } from '../src/store/viewShieldStore';
 import PermissionExplanationModal from './modals/PermissionExplanationModal';
@@ -9,6 +10,7 @@ import { ThemedView } from './themed-view';
 
 export default function Dashboard() {
     const { colors } = useTheme();
+    const { t } = useLocalization();
     // Selector for protected apps count
     const protectedAppsCount = useViewShieldStore(state => state.protectedApps.length);
     const [stats, setStats] = useState({
@@ -45,12 +47,12 @@ export default function Dashboard() {
                 onCancel={() => setShowPermissionModal(false)}
             />
             <ThemedView style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <ThemedText type="defaultSemiBold">Protected Apps</ThemedText>
+                <ThemedText type="defaultSemiBold">{t('protectedAppsCount')}</ThemedText>
                 <ThemedText type="title" style={{ color: colors.tint, fontSize: 32 }}>{protectedAppsCount}</ThemedText>
             </ThemedView>
 
             <ThemedView style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <ThemedText type="defaultSemiBold">Privacy Score</ThemedText>
+                <ThemedText type="defaultSemiBold">{t('privacyScore')}</ThemedText>
                 <ThemedText type="title" style={{ color: '#4CAF50', fontSize: 32 }}>{stats.privacyScore}</ThemedText>
             </ThemedView>
         </View>

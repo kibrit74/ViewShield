@@ -5,7 +5,7 @@ import * as Network from 'expo-network';
 import * as ScreenCapture from 'expo-screen-capture';
 import { Accelerometer, Gyroscope } from 'expo-sensors';
 import * as TaskManager from 'expo-task-manager';
-import { AppState, NativeModules, Platform, Vibration } from 'react-native';
+import { AppState, Platform, Vibration } from 'react-native';
 import { DEFAULT_SCHEDULES, ENGINE_CONFIG, PRESETS, PRIVACY_CONFIG, SENSOR_CONFIG } from '../config';
 import { useViewShieldStore } from '../store/viewShieldStore';
 import type { AccelerometerData, CamouflageType, EngineEventListener, EngineEventType, PatternType, ProtectionMode, ProtectionStrategy, ScheduleItem, ShakeAction } from '../types';
@@ -14,8 +14,8 @@ import AppDetection from './AppDetection';
 import { ExpoLocationProvider } from './LocationProvider';
 import PrivacyFilter from './PrivacyFilter';
 import SensorManager from './SensorManager';
-
-const { OverlayModule } = NativeModules;
+// OverlayModule artık Expo module formatında
+import OverlayModule from '../../modules/overlay';
 
 const HEARTBEAT_TASK = 'BACKGROUND_HEARTBEAT_TASK';
 
@@ -111,6 +111,10 @@ class ViewShieldEngine {
   private isDebugMode = false;
   private currentDetectedPackage = "Unknown";
 
+  // Profile System
+  private activeProfileId: string = 'metro';
+  private customProfiles: ProtectionProfile[] = [];
+
 
 
   // AI Service
@@ -152,7 +156,6 @@ class ViewShieldEngine {
       if (data['viewShield_schedules']) this.schedules = JSON.parse(data['viewShield_schedules']);
       if (data['viewShield_protectionStrategy']) {
         this.protectionStrategy = data['viewShield_protectionStrategy'] as any;
-        this.applyStrategy();
         this.applyStrategy();
       }
       if (data['viewShield_protectedApps']) {
@@ -212,6 +215,12 @@ class ViewShieldEngine {
     this.pattern = pattern;
     this.emit('patternChange', pattern);
     AsyncStorage.setItem('viewShield_pattern', pattern);
+    // Native servise senkronize et
+    if (OverlayModule && Platform.OS === 'android') {
+      OverlayModule.setSettings(pattern, this.patternColor).catch((e: any) =>
+        console.warn('[ViewShieldEngine] Failed to sync pattern to native', e)
+      );
+    }
   }
 
   public getPattern() {
@@ -261,6 +270,12 @@ class ViewShieldEngine {
     this.patternColor = color;
     this.emit('patternColorChange', color);
     AsyncStorage.setItem('viewShield_patternColor', color);
+    // Native servise senkronize et
+    if (OverlayModule && Platform.OS === 'android') {
+      OverlayModule.setSettings(this.pattern, color).catch((e: any) =>
+        console.warn('[ViewShieldEngine] Failed to sync color to native', e)
+      );
+    }
   }
 
   public getPatternColor(): string {
@@ -406,6 +421,71 @@ class ViewShieldEngine {
     this.emit('camouflageActiveChange', active);
   }
 
+  // PROFILE SYSTEM METHODS
+  public getProfiles(): ProtectionProfile[] {
+    // Combine default and custom profiles
+    return [...DEFAULT_PROFILES.filter(p => !p.isCustom), ...this.customProfiles];
+  }
+
+  public getActiveProfile(): ProtectionProfile | undefined {
+    const allProfiles = this.getProfiles();
+    return allProfiles.find(p => p.id === this.activeProfileId);
+  }
+
+  public getActiveProfileId(): string {
+    return this.activeProfileId;
+  }
+
+  public async applyProfile(profileId: string) {
+    const allProfiles = [...DEFAULT_PROFILES, ...this.customProfiles];
+    const profile = allProfiles.find(p => p.id === profileId);
+
+    if (!profile) {
+      console.warn(`[ViewShieldEngine] Profile not found: ${profileId}`);
+      return;
+    }
+
+    console.log(`[ViewShieldEngine] Applying profile: ${profile.name}`);
+
+    // Apply all settings from profile
+    this.activeProfileId = profileId;
+    await this.setSensitivity(profile.sensitivity);
+    this.setPattern(profile.pattern);
+    this.setPatternColor(profile.patternColor);
+    await this.setProtectionMode(profile.protectionMode);
+    this.setProtectionStrategy(profile.protectionStrategy);
+
+    // Save active profile
+    await AsyncStorage.setItem(ACTIVE_PROFILE_KEY, profileId);
+
+    // Emit event
+    this.emit('profileChange', { profileId, profile });
+    console.log(`[ViewShieldEngine] Profile applied successfully: ${profile.name}`);
+  }
+
+  public async saveCustomProfile(profile: ProtectionProfile) {
+    // Ensure it's marked as custom
+    profile.isCustom = true;
+
+    // Remove existing custom profile with same id
+    this.customProfiles = this.customProfiles.filter(p => p.id !== profile.id);
+    this.customProfiles.push(profile);
+
+    // Save to storage
+    await AsyncStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(this.customProfiles));
+    console.log(`[ViewShieldEngine] Custom profile saved: ${profile.name}`);
+  }
+
+  public async deleteCustomProfile(profileId: string) {
+    this.customProfiles = this.customProfiles.filter(p => p.id !== profileId);
+    await AsyncStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(this.customProfiles));
+
+    // If deleted profile was active, switch to default
+    if (this.activeProfileId === profileId) {
+      await this.applyProfile('metro');
+    }
+  }
+
   public setFaceDetected(hasFace: boolean) {
     this.hasFace = hasFace;
     // Immediate feedback if no face
@@ -424,20 +504,35 @@ class ViewShieldEngine {
     if (!this.wifiSafeMode) return;
     try {
       const state = await Network.getNetworkStateAsync();
+      const wasWifiSafe = this.isWifiSafe;
+
       if (state.type === Network.NetworkStateType.WIFI && state.isConnected) {
         // Connected to WiFi - Safe Zone
-        // Decrease sensitivity to 0 (effectively disabling protection) or pause engine
-        // Only if not in explicit toggle 'full' mode (optional choice, but user wants 'Rest Zone')
-
-        // console.log('[ViewShield] Wifi Safe Zone Active - Disabling Protection');
         this.isWifiSafe = true;
-        this.emit('angleUpdate', { angle: 0, isProtected: false });
+
+        if (!wasWifiSafe) {
+          console.log('[ViewShieldEngine] WiFi Safe Zone ACTIVATED - Protection disabled');
+        }
+
+        // Overlay'i gizle
+        if (OverlayModule && Platform.OS === 'android') {
+          OverlayModule.updateOverlay(0, 'none', '#000000');
+          OverlayModule.hideOverlay();
+        }
+
+        this.emit('wifiSafeModeChange', { isWifiSafe: true });
+        this.emit('angleUpdate', { angle: 0, isProtected: false, reason: 'WIFI_SAFE' });
         return;
       } else {
         this.isWifiSafe = false;
+
+        if (wasWifiSafe) {
+          console.log('[ViewShieldEngine] WiFi Safe Zone DEACTIVATED - Protection enabled');
+          this.emit('wifiSafeModeChange', { isWifiSafe: false });
+        }
       }
     } catch (e) {
-      // Ignore network errors
+      console.warn('[ViewShieldEngine] WiFi status check failed', e);
     }
   }
 
@@ -491,11 +586,29 @@ class ViewShieldEngine {
         // For now, let's just disable DND if it wasn't manually set? 
         // Simplifying: If isProtected, we ensure DND is OFF (unless user manually set it? Too complex for now).
         this.disableDND();
-        this.disableDND();
       }
     });
 
     this.startHeartbeat();
+
+    // Bağımsız koruma servisini başlat (Autonomous mode)
+    if (OverlayModule && Platform.OS === 'android') {
+      // Önce ayarları native'e gönder
+      console.log(`[ViewShieldEngine] Syncing settings to native - Pattern: ${this.pattern}, Color: ${this.patternColor}`);
+      OverlayModule.setSettings(this.pattern, this.patternColor)
+        .then(() => {
+          // Korunan uygulamaları native'e gönder
+          return OverlayModule.setProtectedApps(this.protectedApps);
+        })
+        .then(() => {
+          // Sonra servisi başlat
+          return OverlayModule.startProtectionService();
+        })
+        .then(() => {
+          console.log('[ViewShieldEngine] Autonomous protection service started');
+        })
+        .catch(e => console.warn('[ViewShieldEngine] Failed to start autonomous service', e));
+    }
 
     // Start Debug Loop if needed
     if (this.isDebugMode) {
@@ -579,8 +692,9 @@ class ViewShieldEngine {
       this.appStateSubscription = null;
     }
 
-    // Hide Overlay
+    // Hide Overlay and stop autonomous service
     if (OverlayModule && Platform.OS === 'android') {
+      OverlayModule.stopProtectionService().catch(e => console.warn('Failed to stop service', e));
       OverlayModule.hideOverlay();
     }
 
@@ -614,6 +728,11 @@ class ViewShieldEngine {
     useViewShieldStore.getState().setProtectedApps(apps);
     AppDetection.setProtectedApps(apps);
     AsyncStorage.setItem('viewShield_protectedApps', JSON.stringify(apps)).catch(e => console.warn('Failed to save protected apps', e));
+
+    // Native servise de gönder (Autonomous mode için)
+    if (OverlayModule && Platform.OS === 'android') {
+      OverlayModule.setProtectedApps(apps).catch(e => console.warn('Failed to send protected apps to native', e));
+    }
   }
 
   public addProtectedApp(packageName: string) {
@@ -635,24 +754,59 @@ class ViewShieldEngine {
     const now = Date.now();
     if (now - this.lastShakeTime > 2000) { // Debounce shakes
       this.lastShakeTime = now;
-      Vibration.vibrate([0, 200]); // Vibrate to confirm
+
+      console.log(`[ViewShieldEngine] Shake detected! Action: ${this.shakeAction}`);
 
       // Check configured action
-      if (this.shakeAction === 'camouflage') {
-        // Toggle camouflage on shake
-        this.setCamouflageActive(true);
-        // We won't set panicMode (max privacy) if we are camouflaging.
-        // The privacy filter logic will be handled by the camouflage mode itself.
-      } else {
-        // Standard Max Privacy Mode
-        this.panicMode = true;
-        PrivacyFilter.applyPrivacyFilter({ left: 1, right: 1, top: 1, bottom: 1 });
-        this.emit('shakeDetected', { panicMode: true });
+      switch (this.shakeAction) {
+        case 'none':
+          // Do nothing on shake
+          console.log('[ViewShieldEngine] Shake action is NONE, ignoring');
+          return;
 
-        // Reset after 5 seconds
-        setTimeout(() => {
-          this.panicMode = false;
-        }, 5000);
+        case 'toggle':
+          // Toggle protection on/off
+          Vibration.vibrate([0, 100]); // Short vibrate
+          if (this.dndMode) {
+            this.disableDND();
+            console.log('[ViewShieldEngine] Toggle: Protection ENABLED');
+          } else {
+            this.enableDND();
+            console.log('[ViewShieldEngine] Toggle: Protection DISABLED (DND)');
+          }
+          this.emit('shakeDetected', { action: 'toggle', dndEnabled: this.dndMode });
+          break;
+
+        case 'panic':
+        case 'max_privacy':
+          // Max privacy mode - full coverage
+          Vibration.vibrate([0, 200, 100, 200]); // Double vibrate to confirm panic
+          this.panicMode = true;
+          PrivacyFilter.applyPrivacyFilter({ left: 1, right: 1, top: 1, bottom: 1 });
+          this.emit('shakeDetected', { panicMode: true });
+          console.log('[ViewShieldEngine] PANIC MODE ACTIVATED!');
+
+          // Also update native overlay immediately
+          if (OverlayModule && Platform.OS === 'android') {
+            OverlayModule.updateOverlay(1.0, this.pattern, this.patternColor);
+          }
+
+          // Reset after 5 seconds
+          setTimeout(() => {
+            this.panicMode = false;
+            console.log('[ViewShieldEngine] Panic mode ended');
+          }, 5000);
+          break;
+
+        case 'camouflage':
+          // Toggle camouflage on shake
+          Vibration.vibrate([0, 150]);
+          this.setCamouflageActive(!this.isCamouflaged);
+          console.log(`[ViewShieldEngine] Camouflage: ${this.isCamouflaged ? 'ON' : 'OFF'}`);
+          break;
+
+        default:
+          console.warn(`[ViewShieldEngine] Unknown shakeAction: ${this.shakeAction}`);
       }
     }
   }
@@ -735,17 +889,13 @@ class ViewShieldEngine {
         // Unless Panic Mode found above.
         const dndStatus = this.getDNDStatus();
         if (dndStatus.enabled) {
-          // If enabled explicitly or by App Detection
+          // If enabled explicitly or by App Detection - HIDE OVERLAY
           this.emit('angleUpdate', { angle: 0, isProtected: false });
 
-          // Landscape logic to AUTO-EXIT DND is needed?
-          // The landscape logic below toggles DND. 
-          // If DND is on because of "Safe App", we don't want Landscape logic to turn it off?
-          // BUT "safe app" reuses DND mode. 
-          // If "Safe App" is active, AppDetection sets EnableDND.
-          // If we rotate, we might toggle DND off? No, `disableDND` checks nothing.
-          // We need to be careful. AppDetection listener forces DND state.
-          // For now, simply returning here is consistent with "No Protection".
+          // FIX: Update overlay to zero when DND is active
+          if (OverlayModule && Platform.OS === 'android') {
+            OverlayModule.updateOverlay(0, 'none', '#000000');
+          }
           return;
         }
 
@@ -785,13 +935,8 @@ class ViewShieldEngine {
           // if (Math.random() < 0.05) console.log('[ViewShieldEngine] Wifi Safe (Reduced)');
         }
 
-        // 3. PANIC MODE - Override everything with full privacy
-        if (this.panicMode) {
-          PrivacyFilter.applyPrivacyFilter({ left: 1, right: 1, top: 1, bottom: 1 });
-          // Emit shake detected again just in case UI missed it (Redundant but safe for "Pitch Black" request)
-          this.emit('shakeDetected', { panicMode: true });
-          return;
-        }
+        // Note: Panic mode is already checked above at line 727, this is redundant
+        // Removed duplicate panic mode check
 
         // --- AI CONTEXT AWARENESS & GRIP ANALYSIS ---
         // Feed data to SmartSensorAI

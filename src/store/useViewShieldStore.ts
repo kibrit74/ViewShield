@@ -37,7 +37,7 @@ interface ViewShieldState {
 export const useViewShieldStore = create<ViewShieldState>((set) => ({
     // Initial State
     isEnabled: false,
-    protectionMode: 'generated',
+    protectionMode: 'full',
     sensitivity: 1.0,
     activeApps: [],
 

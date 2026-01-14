@@ -138,4 +138,48 @@ export default {
   protectionInactive: 'Protection Inactive',
   secureTitle: 'Secure your screen',
   welcome: 'Welcome',
+
+  // New UI Keys
+  on: 'ON',
+  off: 'OFF',
+  cancel: 'Close',
+  overlayPermissionTitle: '⚠️ Critical Permission Missing',
+  overlayPermissionMessage: 'ViewShield needs "Display over other apps" permission to protect apps like WhatsApp and Instagram.',
+  monitoringMessage: 'ViewShield is monitoring screen privacy.',
+  darkTheme: 'Dark',
+  lightTheme: 'Light',
+
+  // Protection Screen
+  loadingApps: 'Loading apps...',
+  protected: 'Protected',
+  total: 'Total',
+  searchPlaceholder: 'Search apps...',
+  appListEmpty: 'App List Empty',
+  usagePermissionHint: 'Usage access permission is required to see installed apps.',
+  permissionGrant: 'Grant Permission',
+  protectedAppsTitle: 'Protected Apps',
+  noAppsFound: 'No installed apps found.',
+  error: 'Error',
+  appListLoadError: 'Failed to load app list. Please check permissions.',
+
+  // Dashboard & Tabs
+  tabHome: 'Home',
+  tabProtection: 'Protection',
+  tabSettings: 'Settings',
+  privacyScore: 'Privacy Score',
+  protectedAppsCount: 'Protected Apps',
+  debugMode: 'Debug Mode',
+
+  // Profiles
+  profileMetro: 'Metro / Public Transport',
+  profileOffice: 'Office',
+  profileHome: 'Home',
+  profileCafe: 'Cafe',
+  profileCustom: 'Custom',
+  profiles: 'Profiles',
+  selectProfile: 'Select Profile',
+
+  // Privacy Patterns
+  patternPrivacyLines: 'Privacy Lines',
+  patternPrivacyGradient: 'Privacy Gradient',
 };

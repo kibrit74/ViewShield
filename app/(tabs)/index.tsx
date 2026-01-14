@@ -32,11 +32,11 @@ export default function HomeScreen() {
 
         if (!hasOverlayPermission) {
           Alert.alert(
-            "⚠️ Kritik İzin Eksik",
-            "ViewShield'ın WhatsApp, Instagram gibi uygulamaların üzerinde çalışabilmesi için 'Diğer Uygulamaların Üzerinde Göster' izni ŞARTTIR.",
+            t('overlayPermissionTitle'),
+            t('overlayPermissionMessage'),
             [
-              { text: "İzni Ver", onPress: () => OverlayModule.openOverlaySettings() },
-              { text: "Kapat", style: "cancel" }
+              { text: t('grantPermission'), onPress: () => OverlayModule.openOverlaySettings() },
+              { text: t('cancel'), style: "cancel" }
             ]
           );
         }
@@ -46,9 +46,9 @@ export default function HomeScreen() {
     }
 
     // Check initial engine state
-    const running = ViewShieldEngine.isEngineRunning();
+    const running = ViewShieldEngine.getIsRunning();
     setIsEnabled(running);
-    setFaceTrackingEnabled(ViewShieldEngine.isFaceTrackingConfigEnabled());
+    setFaceTrackingEnabled(ViewShieldEngine.isFaceTrackingEnabled());
 
     // Listen for state changes from engine (if engine emits events)
     // ViewShieldEngine.addListener('onStateChange', (state) => setIsEnabled(state.running));
@@ -57,10 +57,10 @@ export default function HomeScreen() {
 
   const toggleSwitch = async () => {
     if (isEnabled) {
-      await ViewShieldEngine.stopProtection();
+      ViewShieldEngine.stop();
       setIsEnabled(false);
     } else {
-      await ViewShieldEngine.startProtection();
+      ViewShieldEngine.start();
       setIsEnabled(true);
     }
   };
@@ -73,13 +73,12 @@ export default function HomeScreen() {
 
   const toggleDndMode = async () => {
     if (dndActive) {
-      ViewShieldEngine.disableDndMode();
+      ViewShieldEngine.disableDND();
       setDndActive(false);
       setDndRemaining(null);
     } else {
       // Enable for 1 hour by default
-      const duration = 60 * 60 * 1000;
-      ViewShieldEngine.enableDndMode(duration);
+      ViewShieldEngine.enableDND(60);
       setDndActive(true);
       setDndRemaining("60m");
     }
@@ -120,9 +119,9 @@ export default function HomeScreen() {
             style={[styles.card, { backgroundColor: colors.card, borderColor: faceTrackingEnabled ? colors.tint : colors.border }]}
             onPress={toggleFaceTracking}
           >
-            <IconSymbol size={32} name="faceid" color={faceTrackingEnabled ? colors.tint : colors.icon} />
+            <IconSymbol size={32} name="faceid" color={faceTrackingEnabled ? colors.tint : colors.textSecondary} />
             <ThemedText style={styles.cardTitle}>{t('faceTracking')}</ThemedText>
-            <ThemedText style={styles.cardStatus}>{faceTrackingEnabled ? "ON" : "OFF"}</ThemedText>
+            <ThemedText style={styles.cardStatus}>{faceTrackingEnabled ? t('on') : t('off')}</ThemedText>
           </TouchableOpacity>
 
           {/* DND Mode */}
@@ -130,20 +129,20 @@ export default function HomeScreen() {
             style={[styles.card, { backgroundColor: colors.card, borderColor: dndActive ? '#5856D6' : colors.border }]}
             onPress={toggleDndMode}
           >
-            <IconSymbol size={32} name="moon.fill" color={dndActive ? '#5856D6' : colors.icon} />
+            <IconSymbol size={32} name="moon.fill" color={dndActive ? '#5856D6' : colors.textSecondary} />
             <ThemedText style={styles.cardTitle}>{t('dndMode')}</ThemedText>
-            <ThemedText style={styles.cardStatus}>{dndActive ? dndRemaining : "OFF"}</ThemedText>
+            <ThemedText style={styles.cardStatus}>{dndActive ? dndRemaining : t('off')}</ThemedText>
           </TouchableOpacity>
         </View>
 
         {/* ACTION BUTTONS */}
         <View style={styles.actionContainer}>
-          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.card }]} onPress={() => router.push('/(tabs)/protection')}>
+          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.card }]} onPress={() => router.push('/protection-list')}>
             <IconSymbol size={24} name="shield.checkerboard" color={colors.text} />
             <ThemedText>{t('manageApps')}</ThemedText>
           </TouchableOpacity>
 
-          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.card }]} onPress={() => router.push('/(tabs)/settings')}>
+          <TouchableOpacity style={[styles.actionBtn, { backgroundColor: colors.card }]} onPress={() => router.push('/settings')}>
             <IconSymbol size={24} name="gear" color={colors.text} />
             <ThemedText>{t('settings')}</ThemedText>
           </TouchableOpacity>
@@ -151,7 +150,7 @@ export default function HomeScreen() {
 
         {/* Security Notification Banner (Fake) */}
         {isEnabled && (
-          <SecureNotification message="ViewShield is monitoring screen privacy." type="active" />
+          <SecureNotification visible={true} title={t('protectionActive')} message={t('monitoringMessage')} onClose={() => { }} />
         )}
 
       </ScrollView>

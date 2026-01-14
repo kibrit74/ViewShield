@@ -14,27 +14,54 @@ const FaceTracker: React.FC<FaceTrackerProps> = ({ enabled, onFaceDetected }) =>
     const cameraRef = useRef<CameraView>(null);
     const [status, setStatus] = useState<string>("Initializing...");
     const isRunning = useRef(false);
+    const [isCameraReady, setIsCameraReady] = useState(false);
 
     // Logic States
     const errorCount = useRef(0);
     const noFaceStartTime = useRef<number | null>(null);
     const NO_FACE_GRACE_PERIOD = 2000; // 2 seconds
 
+    // Startup log
     useEffect(() => {
+        console.log(`[FaceTracker] Component mounted. Enabled: ${enabled}, Permission: ${permission?.granted}`);
+        return () => {
+            console.log('[FaceTracker] Component unmounted');
+        };
+    }, []);
+
+    useEffect(() => {
+        console.log(`[FaceTracker] State changed - Enabled: ${enabled}, Permission granted: ${permission?.granted}`);
         if (enabled && !permission?.granted) {
+            console.log('[FaceTracker] Requesting camera permission...');
             requestPermission();
         }
     }, [enabled, permission, requestPermission]);
+
+    // Camera ready handler
+    const handleCameraReady = () => {
+        console.log('[FaceTracker] Camera is READY');
+        setIsCameraReady(true);
+    };
 
     useEffect(() => {
         let timeoutId: any;
 
         const scanLoop = async () => {
-            if (!cameraRef.current || !isRunning.current) return;
+            if (!cameraRef.current || !isRunning.current) {
+                console.log(`[FaceTracker] scanLoop skipped - cameraRef: ${!!cameraRef.current}, isRunning: ${isRunning.current}`);
+                return;
+            }
+
+            if (!isCameraReady) {
+                console.log('[FaceTracker] Camera not ready yet, waiting...');
+                timeoutId = setTimeout(scanLoop, 500);
+                return;
+            }
 
             let nextDelay = 800; // Default
 
             try {
+                console.log('[FaceTracker] Taking picture...');
                 const startTime = Date.now();
 
                 // 1. Take Photo (Low Quality)
@@ -44,8 +71,11 @@ const FaceTracker: React.FC<FaceTrackerProps> = ({ enabled, onFaceDetected }) =>
                     shutterSound: false
                 });
 
+                console.log(`[FaceTracker] Photo taken: ${photo?.uri ? 'SUCCESS' : 'FAILED'}`);
+
                 if (photo?.uri) {
                     // 2. Detect Faces
+                    console.log('[FaceTracker] Detecting faces...');
                     const faces = await FaceDetector.detectFacesAsync(photo.uri, {
                         mode: FaceDetector.FaceDetectorMode.fast,
                         detectLandmarks: FaceDetector.FaceDetectorLandmarks.none,
@@ -53,6 +83,8 @@ const FaceTracker: React.FC<FaceTrackerProps> = ({ enabled, onFaceDetected }) =>
                         minDetectionInterval: 100,
                         tracking: false
                     });
+
+                    console.log(`[FaceTracker] Faces detected: ${faces.faces.length}`);
 
                     // 3. Delete Photo (Privacy & Storage)
                     await FileSystem.deleteAsync(photo.uri, { idempotent: true });
@@ -72,6 +104,7 @@ const FaceTracker: React.FC<FaceTrackerProps> = ({ enabled, onFaceDetected }) =>
                         const elapsed = Date.now() - noFaceStartTime.current;
                         if (elapsed > NO_FACE_GRACE_PERIOD) {
                             setStatus("⚠️ USER AWAY");
+                            console.log("[FaceTracker] Status: USER AWAY (Block)");
                             onFaceDetected(false); // BLOCK
                             nextDelay = 1000; // Slow down scan when idle
                         } else {
@@ -84,6 +117,7 @@ const FaceTracker: React.FC<FaceTrackerProps> = ({ enabled, onFaceDetected }) =>
                         // Secure
                         noFaceStartTime.current = null;
                         setStatus("✅ SECURE");
+                        console.log("[FaceTracker] Status: SECURE (1 Face)");
                         onFaceDetected(true);
                         nextDelay = 600; // Normal speed
 
@@ -91,6 +125,7 @@ const FaceTracker: React.FC<FaceTrackerProps> = ({ enabled, onFaceDetected }) =>
                         // SPY DETECTED (>1)
                         noFaceStartTime.current = null;
                         setStatus(`🚨 SPY (${faceCount})`);
+                        console.log(`[FaceTracker] Status: SPY DETECTED (${faceCount} Faces)`);
                         onFaceDetected(false); // BLOCK
                         nextDelay = 200; // FAST SCAN!
                     }
@@ -138,7 +173,7 @@ const FaceTracker: React.FC<FaceTrackerProps> = ({ enabled, onFaceDetected }) =>
 
     return (
         <View style={styles.hiddenCameraContainer}>
-            {/* 1x1 Pixel Invisible Camera to ensure it stays active */}
+            {/* Minimal Camera - needs at least 50x50 for reliable capture */}
             <CameraView
                 ref={cameraRef}
                 style={styles.pixelCamera}
@@ -146,6 +181,7 @@ const FaceTracker: React.FC<FaceTrackerProps> = ({ enabled, onFaceDetected }) =>
                 mute={true}
                 animateShutter={false}
                 zoom={0}
+                onCameraReady={handleCameraReady}
             />
             {/* Debug Status Badge - Visible for Testing/Demo? 
                 User requested stealth but also "Status Indicator". 
@@ -162,8 +198,8 @@ const FaceTracker: React.FC<FaceTrackerProps> = ({ enabled, onFaceDetected }) =>
 const styles = StyleSheet.create({
     hiddenCameraContainer: {
         position: 'absolute',
-        width: 1,
-        height: 1,
+        width: 60,
+        height: 60,
         opacity: 0.01, // Almost invisible but rendered
         // overflow: 'hidden',
         bottom: 1,
@@ -171,8 +207,8 @@ const styles = StyleSheet.create({
         zIndex: 9999
     },
     pixelCamera: {
-        width: 1,
-        height: 1
+        width: 60,
+        height: 60
     },
     statusBadge: {
         position: 'absolute',

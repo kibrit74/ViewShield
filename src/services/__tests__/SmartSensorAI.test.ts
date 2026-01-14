@@ -1,6 +1,6 @@
 
 import { AccelerometerData } from '../../types';
-import SmartSensorAI from '../SmartSensorAI';
+import SmartSensorAI from '../ai/SmartSensorAI';
 
 // Mock dependencies
 jest.mock('expo-location', () => ({

@@ -32,7 +32,7 @@ const withViewShieldService = (config) => {
         let serviceExists = false;
         if (mainApplication.service) {
             serviceExists = mainApplication.service.some(
-                (s) => s.$['android:name'] === '.OverlayService'
+                (s) => s.$['android:name'] === 'expo.modules.overlay.OverlayService'
             );
         } else {
             mainApplication.service = [];
@@ -42,7 +42,7 @@ const withViewShieldService = (config) => {
         if (!serviceExists) {
             mainApplication.service.push({
                 $: {
-                    'android:name': '.OverlayService',
+                    'android:name': 'expo.modules.overlay.OverlayService',
                     'android:enabled': 'true',
                     'android:exported': 'false',
                     'android:foregroundServiceType': 'specialUse' // Android 14+ için kritik

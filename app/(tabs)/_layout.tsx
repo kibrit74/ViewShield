@@ -7,9 +7,11 @@ import { IconSymbol } from '../../components/ui/icon-symbol';
 import TabBarBackground from '../../components/ui/TabBarBackground';
 import { Colors } from '../../constants/theme';
 import { useColorScheme } from '../../hooks/use-color-scheme';
+import { useLocalization } from '../../hooks/use-localization';
 
 export default function TabLayout() {
   const colorScheme = useColorScheme();
+  const { t } = useLocalization();
 
   return (
     <Tabs
@@ -29,21 +31,21 @@ export default function TabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Home',
+          title: t('tabHome'),
           tabBarIcon: ({ color }) => <IconSymbol size={28} name="house.fill" color={color} />,
         }}
       />
       <Tabs.Screen
         name="protection"
         options={{
-          title: 'Protection',
+          title: t('tabProtection'),
           tabBarIcon: ({ color }) => <IconSymbol size={28} name="shield.fill" color={color} />, // SF Symbol name
         }}
       />
       <Tabs.Screen
         name="settings"
         options={{
-          title: 'Settings',
+          title: t('tabSettings'),
           tabBarIcon: ({ color }) => <IconSymbol size={28} name="gear" color={color} />,
         }}
       />
