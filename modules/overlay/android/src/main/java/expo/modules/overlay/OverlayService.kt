@@ -62,6 +62,7 @@ class OverlayService : Service(), SensorEventListener {
     private var protectedApps: Set<String> = emptySet()
     private var currentPattern = "black"
     private var currentColor = "#000000"
+    private var currentOpacity = 0.5f
     private var isCurrentAppProtected = false
     
     // Smoothing için
@@ -331,7 +332,7 @@ class OverlayService : Service(), SensorEventListener {
         overlayView = OverlayView(this).apply {
             this.opacity = opacity
             this.pattern = pattern
-            this.overlayColor = parseColor(color)
+            this.overlayColor = Color.parseColor(color)
         }
         
         android.util.Log.d("OverlayService", "showOverlay: opacity=$opacity, pattern=$pattern, color=$color")
